@@ -24,12 +24,16 @@ def main() -> int:
 
         hook_data = json.loads(raw_input)
 
-        # Codex subagent threads and `codex exec` automation are not sessions
-        # a person had; they would each become a note.
+        # Codex and Antigravity subagent/automation threads are not interactive
+        # sessions a person had; they would each become a note.
         transcript = hook_data.get("transcript_path") or ""
         if "/.codex/" in transcript:
             from .transcript_reader import codex_session_meta
             if codex_session_meta(transcript).get("background"):
+                return 0
+        if "/.gemini/" in transcript and "antigravity" in transcript:
+            from .transcript_reader import antigravity_session_meta
+            if antigravity_session_meta(transcript).get("background"):
                 return 0
 
         # Create event and enqueue

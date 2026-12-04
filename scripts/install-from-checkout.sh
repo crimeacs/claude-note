@@ -4,7 +4,7 @@
 #
 #   scripts/install-from-checkout.sh [--non-interactive] [--vault PATH] [--author EMAIL]
 #                                    [--push-agent] [--claude-hooks] [--codex-hooks]
-#                                    [--install-uv] [--source-ref REF]
+#                                    [--antigravity-hooks] [--install-uv] [--source-ref REF]
 #                                    [--python REQUEST]
 #                                    [--allow-dirty] [--allow-temp]
 #
@@ -25,6 +25,7 @@
 #   --push-agent       also (re)install the daily 03:00 `claude-note push` launchd job
 #   --claude-hooks     also add `claude-note enqueue` to ~/.claude/settings.json
 #   --codex-hooks      also add `claude-note enqueue` to ~/.codex/hooks.json
+#   --antigravity-hooks also install the Antigravity plugin & hooks in ~/.gemini/config/plugins/claude-note
 #   --install-uv       install uv (astral.sh standalone installer, ~/.local/bin,
 #                      shell profiles untouched) when it is missing
 #   --source-ref REF   the ref to record for a tree that is not a git checkout
@@ -82,7 +83,7 @@ worker_launchd_status() {
 }
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
-NON_INTERACTIVE=0 PUSH_AGENT=0 CLAUDE_HOOKS=0 CODEX_HOOKS=0 INSTALL_UV=0 ALLOW_DIRTY=0 ALLOW_TEMP=0
+NON_INTERACTIVE=0 PUSH_AGENT=0 CLAUDE_HOOKS=0 CODEX_HOOKS=0 ANTIGRAVITY_HOOKS=0 INSTALL_UV=0 ALLOW_DIRTY=0 ALLOW_TEMP=0
 VAULT="" AUTHOR="" SOURCE_REF="" PYTHON_REQUEST="" WORKER_STARTED=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -94,6 +95,7 @@ while [[ $# -gt 0 ]]; do
         --push-agent) PUSH_AGENT=1 ;;
         --claude-hooks) CLAUDE_HOOKS=1 ;;
         --codex-hooks) CODEX_HOOKS=1 ;;
+        --antigravity-hooks) ANTIGRAVITY_HOOKS=1 ;;
         --install-uv) INSTALL_UV=1 ;;
         --allow-dirty) ALLOW_DIRTY=1 ;;
         --allow-temp) ALLOW_TEMP=1 ;;
@@ -338,6 +340,9 @@ if [[ $CLAUDE_HOOKS -eq 1 ]]; then
 fi
 if [[ $CODEX_HOOKS -eq 1 ]]; then
     "$BIN" install-codex-hooks
+fi
+if [[ $ANTIGRAVITY_HOOKS -eq 1 ]]; then
+    "$BIN" install-antigravity-hooks
 fi
 
 mv "$RECEIPT_TMP" "$STATE_DIR/installed-from.json"

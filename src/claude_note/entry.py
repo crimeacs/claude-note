@@ -15,7 +15,7 @@ def _knowledge_parser(with_eval: bool = False) -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="command")
 
     h = sub.add_parser("hook", help="Hook handlers (read the hook JSON on stdin)")
-    h.add_argument("which", choices=["recall", "sentinel"])
+    h.add_argument("which", choices=["recall", "sentinel", "antigravity"])
 
     r = sub.add_parser("recall", help="Search prior knowledge the way the recall hook does")
     r.add_argument("query", nargs="*", help="What you are about to work on")
@@ -33,6 +33,7 @@ def _knowledge_parser(with_eval: bool = False) -> argparse.ArgumentParser:
     d.add_argument("--skip-probe", action="store_true", help="Configuration checks only")
     d.add_argument("--claude-settings", default="~/.claude/settings.json")
     d.add_argument("--codex-hooks", default="~/.codex/hooks.json")
+    d.add_argument("--antigravity-plugin", default="~/.gemini/config/plugins/claude-note")
 
     from .claims_cli import add_parser as add_claim_parser
     add_claim_parser(sub)
@@ -53,6 +54,8 @@ def _knowledge_main(argv: list) -> int:
     if args.command == "hook":
         if args.which == "recall":
             from .recall import hook_main
+        elif args.which == "antigravity":
+            from .antigravity import hook_main
         else:
             from .sentinel import hook_main
         try:

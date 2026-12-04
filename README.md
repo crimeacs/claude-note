@@ -2,7 +2,7 @@
 
 **Your agents already solved this. Claude Note makes sure they remember.**
 
-Claude Note captures what Claude Code, Codex, Cursor and ChatGPT sessions learn, keeps it as typed
+Claude Note captures what Claude Code, Codex, Google Antigravity, Cursor and ChatGPT sessions learn, keeps it as typed
 Markdown notes, and puts the right notes in front of the agent *before* it acts: on every prompt,
 and again the moment a command fails.
 
@@ -17,9 +17,9 @@ for search, and the [Claude CLI](https://code.claude.com/docs/en/overview) for s
 git clone https://github.com/crimeacs/claude-note.git ~/src/claude-note
 cd ~/src/claude-note
 scripts/install-from-checkout.sh --non-interactive \
-  --vault ~/Documents/notes --author you@example.com --claude-hooks
+  --vault ~/Documents/notes --author you@example.com --claude-hooks --antigravity-hooks
 
-claude-note setup --codex      # index, recall + sentinel hooks, agent rules, hourly refresh
+claude-note setup --codex --antigravity  # index, recall + sentinel hooks, agent rules, hourly refresh
 claude-note doctor             # prove it works
 ```
 
@@ -97,8 +97,9 @@ discovery preferences do not migrate an existing runtime automatically; see
 1. registers your vault, and Claude Code's per-project memory files, as QMD collections, so one
    search spans both;
 2. adds `claude-note hook recall` (UserPromptSubmit) and `claude-note hook sentinel`
-   (PostToolUse / PostToolUseFailure on Bash) next to the capture hooks, for Claude Code and,
-   with `--codex`, Codex;
+   (PostToolUse / PostToolUseFailure on Bash) next to the capture hooks for Claude Code, with
+   `--codex` for Codex, and with `--antigravity` installs the global Antigravity plugin
+   (`~/.gemini/config/plugins/claude-note/`) running `claude-note hook antigravity`;
 3. adds a short *recall before action* rule to `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md`, so
    agents also search on purpose when the automatic lookup misses;
 4. schedules `claude-note refresh` hourly: text index, then vectors, with a lock, hard timeouts and
