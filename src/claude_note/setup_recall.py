@@ -766,6 +766,11 @@ def cmd_setup(args) -> int:
         added = install_hooks(codex_hooks, exe, codex=True, dry_run=dry)
         print(f"   Codex ({codex_hooks}): " + (", ".join(added) if added else "already installed"))
         print("   Codex runs new hooks only after you trust them (`codex`, accept the prompt).")
+    if getattr(args, "antigravity", False):
+        from .antigravity import install_antigravity_plugin
+        agy_plugin = Path(getattr(args, "antigravity_plugin", "~/.gemini/config/plugins/claude-note")).expanduser()
+        added = install_antigravity_plugin(agy_plugin, exe, include_rules=not args.no_rules, dry_run=dry)
+        print(f"   Antigravity ({agy_plugin}): " + (", ".join(added) if added else "already installed"))
 
     print("\n3. Recall rule in agent instructions")
     if not args.no_rules:
@@ -948,6 +953,13 @@ def cmd_doctor(args) -> int:
         parts = [k for k, v in st.items() if v]
         ok = st["recall"] and (st["sentinel"] or label == "Codex")
         rows.append(("configured", f"{label} hooks", ok, ", ".join(parts) or "none"))
+    agy_path = Path(getattr(args, "antigravity_plugin", "~/.gemini/config/plugins/claude-note")).expanduser()
+    if agy_path.exists():
+        from .antigravity import antigravity_hooks_status
+        st = antigravity_hooks_status(agy_path)
+        parts = [k for k, v in st.items() if v]
+        ok = st["recall"] and st["sentinel"] and st["capture"]
+        rows.append(("configured", "Antigravity hooks", ok, ", ".join(parts) or "none"))
     age = None
     for hb in (HEARTBEAT, Path("/var/tmp/heartbeats/qmd-refresh.ok")):
         if hb.exists():

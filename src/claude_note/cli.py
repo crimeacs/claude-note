@@ -271,6 +271,26 @@ def cmd_install_codex_hooks(args) -> int:
     return 0
 
 
+def cmd_install_antigravity_hooks(args) -> int:
+    import shutil
+    from pathlib import Path
+    from .antigravity import install_antigravity_plugin
+
+    exe = shutil.which("claude-note") or "claude-note"
+    path = Path(args.plugin_dir).expanduser()
+    changes = install_antigravity_plugin(
+        path,
+        exe,
+        include_rules=not args.no_rules,
+        include_skills=not args.no_skills,
+    )
+    if changes:
+        print(f"Configured Antigravity plugin at {path}: {', '.join(changes)}.")
+    else:
+        print(f"{path} already has the claude-note Antigravity plugin and hooks.")
+    return 0
+
+
 def _cmd_remember(args) -> int:
     from .remember import cmd_remember
     return cmd_remember(args)
@@ -664,6 +684,16 @@ def main() -> int:
     claude_hooks_parser.add_argument("--settings-file", default="~/.claude/settings.json")
     claude_hooks_parser.set_defaults(func=cmd_install_claude_hooks)
 
+    # install-antigravity-hooks command
+    agy_hooks_parser = subparsers.add_parser(
+        "install-antigravity-hooks",
+        help="Install claude-note plugin & hooks in ~/.gemini/config/plugins/claude-note",
+    )
+    agy_hooks_parser.add_argument("--plugin-dir", default="~/.gemini/config/plugins/claude-note")
+    agy_hooks_parser.add_argument("--no-rules", action="store_true", help="Skip rules/AGENTS.md")
+    agy_hooks_parser.add_argument("--no-skills", action="store_true", help="Skip skills/ingest/SKILL.md")
+    agy_hooks_parser.set_defaults(func=cmd_install_antigravity_hooks)
+
     # remember command
     remember_parser = subparsers.add_parser(
         "remember", help="Write a typed lesson now and reindex, so the next prompt can recall it"
@@ -685,6 +715,7 @@ def main() -> int:
     )
     setup_parser.add_argument("--dry-run", "-n", action="store_true", help="Show what would change")
     setup_parser.add_argument("--codex", action="store_true", help="Also wire Codex (hooks.json, AGENTS.md)")
+    setup_parser.add_argument("--antigravity", action="store_true", help="Also wire Google Antigravity plugin & hooks")
     setup_parser.add_argument("--no-claude-memory", action="store_true",
                               help="Do not index Claude Code's per-project memory files")
     setup_parser.add_argument("--no-rules", action="store_true",
@@ -696,13 +727,14 @@ def main() -> int:
     setup_parser.add_argument("--vault-name", default="notes", help="QMD collection name for the vault")
     setup_parser.add_argument("--claude-settings", default="~/.claude/settings.json")
     setup_parser.add_argument("--codex-hooks", default="~/.codex/hooks.json")
+    setup_parser.add_argument("--antigravity-plugin", default="~/.gemini/config/plugins/claude-note")
     setup_parser.set_defaults(func=_cmd_setup)
 
     # Answered in entry.py before this parser (no config import); listed for --help.
     for name, text in (("recall", "Search prior knowledge the way the recall hook does"),
                        ("doctor", "Prove the knowledge loop works end to end"),
                        ("refresh", "Refresh the QMD index (text, then vectors) with a heartbeat"),
-                       ("hook", "Hook handlers: `hook recall`, `hook sentinel`"),
+                       ("hook", "Hook handlers: `hook recall`, `hook sentinel`, `hook antigravity`"),
                        ("eval", "Measure recall: labelled runs, live signals, answer A/B, dashboard")):
         subparsers.add_parser(name, help=text, add_help=False)
 

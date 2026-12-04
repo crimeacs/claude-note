@@ -36,8 +36,10 @@ def check_transcript_size(path):
 _NATIVE_IDENTITY_FIELDS = {
     "type", "uuid", "timestamp", "parentUuid", "sessionId", "cwd", "entrypoint",
     "source", "source_id", "source_revision", "ingested_at", "derivation_sources",
+    "step_index", "created_at", "status",
 }
 _CLAUDE_CONTENT_FIELDS = {"message", "result", "content", "tool_use_id", "is_error", "exit_code"}
+_ANTIGRAVITY_CONTENT_FIELDS = {"content", "thinking", "tool_calls", "error"}
 
 
 def _native_record(pairs):
@@ -125,6 +127,8 @@ def capture_native_transcript(path):
                     kept["payload"] = {"type": payload.get("type", "")}
             elif row.get("type") in {"user", "assistant", "progress", "tool_result"}:
                 kept.update({key: item for key, item in row.items() if key in _CLAUDE_CONTENT_FIELDS})
+            elif row.get("type") in {"USER_INPUT", "PLANNER_RESPONSE", "GENERIC", "SYSTEM_MESSAGE"}:
+                kept.update({key: item for key, item in row.items() if key in _ANTIGRAVITY_CONTENT_FIELDS})
             kept = _project_native_media(kept)
             kept["_native_origin"] = {"line": records, "payload_digest": hashlib.sha256(line.rstrip(b"\r\n")).hexdigest()}
             encoded = json.dumps(kept, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n"
@@ -473,10 +477,149 @@ def _read_codex_transcript(transcript_path: Path, raw=None) -> TranscriptContent
     return content
 
 
+def _antigravity_session_id(transcript_path: Path) -> str:
+    parts = transcript_path.parts
+    for i, part in enumerate(parts):
+        if part == ".system_generated" and i >= 1 and parts[i - 1]:
+            return parts[i - 1]
+    return transcript_path.stem
+
+
+def _is_antigravity_transcript(transcript_path: Path, raw=None) -> bool:
+    """Antigravity transcripts store step records with `step_index`, `source`, and uppercase `type`."""
+    with _stream(transcript_path, raw) as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                entry = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(entry, dict):
+                continue
+            return (
+                isinstance(entry.get("step_index"), int)
+                and entry.get("source") in {"USER_EXPLICIT", "MODEL", "SYSTEM"}
+                and entry.get("type") in {"USER_INPUT", "PLANNER_RESPONSE", "GENERIC", "SYSTEM_MESSAGE"}
+            )
+    return False
+
+
+def antigravity_session_meta(transcript_path, raw=None, *, strict=False) -> dict:
+    """First-record metadata of an Antigravity `transcript.jsonl`."""
+    from .antigravity import AUTOMATED_PROMPT_PREFIXES, clean_user_prompt
+
+    path = Path(transcript_path)
+    try:
+        entry = json.loads(next(metadata_lines(path, raw=raw), b""))
+    except (OSError, ValueError):
+        if strict:
+            raise
+        return {}
+    if not isinstance(entry, dict) or not isinstance(entry.get("step_index"), int):
+        if strict:
+            raise ValueError("Antigravity session metadata is missing or malformed")
+        return {}
+    session_id = _antigravity_session_id(path)
+    source = entry.get("source")
+    first_prompt = clean_user_prompt(str(entry.get("content") or "")) if entry.get("type") == "USER_INPUT" else ""
+    background = source == "SYSTEM" or (bool(first_prompt) and first_prompt.startswith(AUTOMATED_PROMPT_PREFIXES))
+    return {"id": session_id, "cwd": "", "background": background}
+
+
+def _read_antigravity_transcript(transcript_path: Path, raw=None) -> TranscriptContent:
+    """Parse a Google Antigravity transcript (`brain/<id>/.system_generated/logs/transcript.jsonl`)."""
+    from .antigravity import (
+        IGNORED_CAPTURE_TOOLS,
+        clean_user_prompt,
+        map_tool_call,
+        parse_command_step_output,
+    )
+
+    content = TranscriptContent(session_id=_antigravity_session_id(transcript_path))
+    files_seen: set[str] = set()
+    calls: dict[str, ToolUse] = {}
+    pending_calls: list[tuple[str, str]] = []
+
+    with _stream(transcript_path, raw) as f:
+        for line_no, line in enumerate(f, 1):
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                entry = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(entry, dict):
+                continue
+
+            step_idx = entry.get("step_index", line_no)
+            kind = entry.get("type")
+            source = entry.get("source")
+
+            if kind == "USER_INPUT" and source == "USER_EXPLICIT":
+                pending_calls.clear()
+                prompt = clean_user_prompt(str(entry.get("content") or ""))
+                if prompt:
+                    content.user_prompts.append(prompt)
+            elif kind == "PLANNER_RESPONSE":
+                pending_calls.clear()
+                thinking = str(entry.get("thinking") or "").strip()
+                if thinking:
+                    content.thinking_snippets.append(thinking[:500])
+                reply = str(entry.get("content") or "").strip()
+                if reply:
+                    content.assistant_texts.append(reply)
+                for j, tc in enumerate(entry.get("tool_calls") or []):
+                    if not isinstance(tc, dict):
+                        continue
+                    raw_name = str(tc.get("name") or "unknown")
+                    mapped_name, mapped_input = map_tool_call(raw_name, tc.get("args"))
+                    call_id = f"agy_call_{step_idx}_{j}"
+                    tool_use = ToolUse(name=mapped_name, input=mapped_input, call_id=call_id)
+                    content.tool_uses.append(tool_use)
+                    calls[call_id] = tool_use
+                    pending_calls.append((call_id, raw_name))
+                    for fpath in _extract_file_paths(mapped_name, mapped_input):
+                        if fpath and fpath not in files_seen:
+                            content.files_touched.append(fpath)
+                            files_seen.add(fpath)
+            elif kind == "GENERIC" and pending_calls:
+                status = str(entry.get("status") or "")
+                if status == "RUNNING":
+                    continue
+                call_id, raw_name = pending_calls.pop(0)
+                err_str = str(entry.get("error") or "")
+                exit_code, cleaned_out = parse_command_step_output(str(entry.get("content") or ""))
+                is_err = status == "ERROR" or bool(err_str) or (
+                    exit_code is not None and exit_code != 0
+                )
+                out_text = err_str if (err_str and not cleaned_out) else cleaned_out
+                if raw_name in IGNORED_CAPTURE_TOOLS and not is_err:
+                    tool = calls.pop(call_id, None)
+                    if tool in content.tool_uses:
+                        content.tool_uses.remove(tool)
+                    continue
+                _apply_tool_result(
+                    content,
+                    calls,
+                    call_id,
+                    {
+                        "content": out_text,
+                        "exit_code": exit_code if exit_code is not None else (1 if is_err else 0),
+                    },
+                    is_err,
+                )
+
+    return content
+
+
 def read_transcript(transcript_path: Union[str, Path], *, captured_bytes=None) -> TranscriptContent:
     """
-    Read and parse a transcript JSONL file: Claude Code's format, or a Codex
-    rollout (Codex CLI and the ChatGPT desktop app).
+    Read and parse a transcript JSONL file: Claude Code's format, a Codex
+    rollout (Codex CLI and the ChatGPT desktop app), or a Google Antigravity
+    transcript (`transcript.jsonl`).
 
     Args:
         transcript_path: Path to the transcript JSONL file
@@ -503,6 +646,9 @@ def read_transcript(transcript_path: Union[str, Path], *, captured_bytes=None) -
     trailing_bytes = len(captured) - complete
     if _is_codex_transcript(transcript_path, raw):
         content = _read_codex_transcript(transcript_path, raw)
+        return _attach_sources(content, transcript_path, raw, trailing_bytes)
+    if _is_antigravity_transcript(transcript_path, raw):
+        content = _read_antigravity_transcript(transcript_path, raw)
         return _attach_sources(content, transcript_path, raw, trailing_bytes)
 
     # Extract session_id from path (last component before .jsonl)
@@ -654,7 +800,7 @@ def _attach_sources(content: TranscriptContent, path: Path, raw=None, trailing_b
         event_id = str(payload.get("id") or record.get("uuid") or message.get("id")
                        or hashlib.sha256(content.source_path.encode() + str(number).encode() + line).hexdigest()[:24])
         event = SourceEvent(event_id, content.source_path, content.source_revision, number,
-                            str(record.get("timestamp") or payload.get("timestamp") or ""),
+                            str(record.get("timestamp") or payload.get("timestamp") or record.get("created_at") or ""),
                             str(record.get("parentUuid") or payload.get("parent_id") or ""),
                             str(payload.get("type") or record.get("type") or "unknown"),
                             hashlib.sha256(line).hexdigest(),

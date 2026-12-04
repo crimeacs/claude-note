@@ -7,14 +7,16 @@ Use the idempotent installers instead of replacing the host's settings:
 ```bash
 claude-note install-claude-hooks
 claude-note install-codex-hooks
+claude-note install-antigravity-hooks
 ```
 
-Existing unrelated settings remain, and changed files receive a timestamped backup. Claude Code settings default to `~/.claude/settings.json`; Codex hooks default to `~/.codex/hooks.json`. Use `--settings-file` or `--hooks-file` for another location.
+Existing unrelated settings remain, and changed files receive a timestamped backup. Claude Code settings default to `~/.claude/settings.json`; Codex hooks default to `~/.codex/hooks.json`; Antigravity installs a native global plugin at `~/.gemini/config/plugins/claude-note/` (`plugin.json`, `hooks.json`, `rules/AGENTS.md`, `skills/ingest/SKILL.md`). Use `--settings-file`, `--hooks-file`, or `--plugin-dir` for another location.
 
 | Host | Registered events | Timeout units |
 | --- | --- | --- |
 | Claude Code | `PostToolUse`, `UserPromptSubmit`, `Stop` | Seconds, 10 each. |
 | Codex | `UserPromptSubmit`, `Stop`, `SessionEnd` | Seconds, 5 / 5 / 3. |
+| Antigravity | `PreInvocation`, `PostToolUse` (`*`), `PostInvocation`, `Stop` | Seconds, 12 / 10 / 5 / 8 (`claude-note hook antigravity`). |
 
 Each command invokes the installed `claude-note enqueue` executable. Hook support and trust depend on the installed host. A `Stop` event means the assistant stopped responding; it does not necessarily mean the conversation ended.
 
@@ -40,6 +42,7 @@ Cursor uses a read-only local database importer. Claude desktop/web and ChatGPT 
 | Claude Code | `UserPromptSubmit` | | `claude-note hook recall` | 10 s |
 | Claude Code | `PostToolUse`, `PostToolUseFailure` | `Bash` | `claude-note hook sentinel` | 10 s |
 | Codex | `UserPromptSubmit` | | `claude-note hook recall` | 10 s |
+| Antigravity | `PreInvocation`, `PostToolUse`, `PostInvocation`, `Stop` | `*` | `claude-note hook antigravity` | 12 / 10 / 5 / 8 s |
 
 Both print `hookSpecificOutput.additionalContext`, which Claude Code 2.1.296 and Codex 0.162.1 add
 to the model's context (verified by recording what each model then said). Both fail open: a
