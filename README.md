@@ -220,12 +220,12 @@ Measured locally with `claude-note v2.4.0` + QMD `2.8.3` in isolated temporary v
 | **LongMemEval-S** | Full 500q (23,867 sessions, Lexical BM25) | **R@5** / R@10 | **91.4%** / **92.4%** | Top published BM25 ceiling `91.4%` |
 | **MemoryAgentBench** | Full Conflict (`6K–262K`, 400q) | **R@5** / **R@1** | **97–100%** / **86–94%** | Long-context LLMs degrade sharply past 32K |
 | **MemoryAgentBench** | Full Retrieval (`197K` / `421K` multi-hop, 200q) | **R@5** / R@10 | **95% / 83%** · **98% / 85%** | +10 to +21 pts from 2-hop entity bridging |
+| **BEAM-100K** | Full 400q (20 × 100K-tok convs, rolling `_timeline.md`) | **E2E QA** *(strict binary)* | **49.8%** *(85% pref · 82.5% instr/abst · 70% update)* | Full 10-ability breakdown in [docs/benchmarks.md](docs/benchmarks.md) |
 
 **Stratified Samples (`seed=42`, End-to-End QA with Haiku + Sonnet judge):**
 - **LongMemEval-S (60q, 10/cat):** **98.3% R@4/R@5**, **93.3% E2E QA** *(100% on `knowledge-update`, `single-session-user`, `single-session-assistant`; 90% on `multi-session` & `temporal-reasoning`)*.
 - **HotpotQA Multi-Hop (100 hard QA, 984-doc pool):** **93.0% Both@10**, **91.0% E2E QA**.
 - **LoCoMo (100q, 25/cat):** **96.0% single-hop E2E**, **81.8%** dataset-weighted E2E.
-- **BEAM-100K (100q, 10/ability):** **45.0% E2E** *(80% abstention, 70% instruction/preference; 0% whole-history summarization & event ordering — documented in [docs/benchmarks.md](docs/benchmarks.md))*.
 
 ---
 
