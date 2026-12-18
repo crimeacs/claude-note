@@ -29,12 +29,13 @@ const collectionsOf = body => Array.isArray(body.collections)
 
 // Rungs are literal content terms, not SQL/FTS operators. Quoting protects both
 // identifiers and Unicode; the QMD tokenizer still supplies its own stemming.
-export function literalFTS(query) {
+export function literalFTS(query, joiner = 'AND') {
+  const op = joiner === 'OR' ? ' OR ' : ' AND ';
   return (String(query).match(/[\p{L}\p{N}_]+/gu) || []).slice(0, 32)
     .map(term => /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(term)
       ? `"${term.replace(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]+/gu,
         run => ` ${Array.from(run).join(' ')} `).trim()}"`
-      : `"${term.replaceAll('"', '""')}"*`).join(' AND ');
+      : `"${term.replaceAll('"', '""')}"*`).join(op);
 }
 
 export function passage(text, question, chars = 260) {
@@ -113,8 +114,8 @@ function openReadOnly({ dbPath, sqliteModule, version }) {
   return db;
 }
 
-export function scopedLexical(db, query, collections, limit) {
-  const match = literalFTS(query);
+export function scopedLexical(db, query, collections, limit, joiner = 'AND') {
+  const match = literalFTS(query, joiner);
   if (!match) return [];
   const filter = collections.length ? `AND d.collection IN (${collections.map(() => '?').join(',')})` : '';
   // FTS must find matching rowids before scope filtering. Combining MATCH with
@@ -187,7 +188,7 @@ if (!isMainThread && workerData?.kind === 'claude-note-scoped-fts') {
   if (db) parentPort.on('message', async msg => {
     try {
       const sdkStore = msg.kind === 'sdk_fallback' ? await import(pathToFileURL(workerData.sdkStorePath).href) : null;
-      const snapshot = readSnapshot(() => msg.kind === 'search' ? scopedLexical(db, msg.query, msg.collections, msg.limit)
+      const snapshot = readSnapshot(() => msg.kind === 'search' ? scopedLexical(db, msg.query, msg.collections, msg.limit, msg.joiner)
         : sdkStore ? sdkStore.searchFTS(db, msg.query, msg.limit, msg.collections.length ? msg.collections : undefined) : []);
       parentPort.postMessage({ id: msg.id, ...snapshot });
     } catch (e) {
@@ -337,15 +338,16 @@ export function createRecallService({ store, llm, lexical, manifest = {}, queueL
       throw error;
     } finally { clearTimeout(timer); }
   }
-  async function lexicalSearch(query, collections, limit, deadline) {
+  async function lexicalSearch(query, collections, limit, deadline, joiner = 'AND') {
     try {
       remaining(deadline);
-      const response = await lexical.request({ kind: 'search', query, collections, limit }, deadline);
+      const response = await lexical.request({ kind: 'search', query, collections, limit, joiner }, deadline);
       remaining(deadline);
       metadata = response.metadata; lexicalReady = true;
       return { rows: response.rows, coverage: 'complete_scoped_before_limit' };
     } catch (e) {
       if (e.code === 'deadline' || e.code === 'closed') throw e;
+      if (joiner === 'OR') return { rows: [], coverage: 'complete_scoped_before_limit' };
       degradation.add(e.code || 'scoped_adapter_unavailable');
       // Compatibility path is explicitly partial. Widening is bounded and can
       // never prove that the SDK's global prefilter found every scoped match.
@@ -375,6 +377,16 @@ export function createRecallService({ store, llm, lexical, manifest = {}, queueL
       finally { finishPassages(); }
       if (got.coverage.startsWith('partial')) coverage.lexical = got.coverage;
     }
+    let or_lex = [];
+    if (typeof body.or_query === 'string' && body.or_query.trim()) {
+      const finishOrSQL = phase('lexical_sql');
+      try {
+        const got = await lexicalSearch(body.or_query.slice(0, 2000), collections, boundedInt(body.lex_limit, 20, 100), deadline, 'OR');
+        or_lex = got.rows.map(row => pick(row, body.question || body.or_query, body.passage_chars, true));
+      } catch (e) {
+        if (e.code === 'deadline' && !lex.length) throw e;
+      } finally { finishOrSQL(); }
+    }
     const tl = performance.now(); let vec = [];
     if (body.question) {
       if (modelAvailable('embed')) {
@@ -402,7 +414,7 @@ export function createRecallService({ store, llm, lexical, manifest = {}, queueL
         }
       } else { coverage.semantic = 'model_cache_unavailable'; degradation.add('embed_model_cache_unavailable'); }
     }
-    return { lex, vec, coverage, partial: Object.values(coverage).some(value => /partial|unavailable/.test(value)),
+    return { lex, or_lex, vec, coverage, partial: Object.values(coverage).some(value => /partial|unavailable/.test(value)),
       manifest: capabilities(), ms: { lex: Math.round(tl - t), vec: Math.round(performance.now() - tl) } };
   }
   async function rerank(body, deadline) {

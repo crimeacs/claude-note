@@ -1011,3 +1011,34 @@ class SqliteFallbackTests(unittest.TestCase):
         self.assertIn("SQLite keyword", result.reason)
         self.assertTrue(result.coverage["partial"])
         run.assert_not_called()
+
+    def test_or_lexical_lane_admits_multi_term_or_semantic_corroborated_hits_and_rejects_single_word_noise(self):
+        captured = {}
+        def fake_post(s, path, body, timeout):
+            captured[path] = body
+            if path == "/search":
+                return {
+                    "lex": [],
+                    "or_lex": [
+                        {"file": "qmd://notes/noise.md", "title": "Noise",
+                         "snippet": "Only schedule appears here.", "scored_text": "Only schedule appears here."},
+                        {"file": "qmd://notes/good.md", "title": "OAuth token rotation",
+                         "snippet": "Rotate oauth refresh token after scope change.",
+                         "scored_text": "Rotate oauth refresh token after scope change."},
+                    ],
+                    "vec": [
+                        {"file": "qmd://notes/noise.md", "title": "Noise", "score": 0.12,
+                         "snippet": "Only schedule appears here.", "scored_text": "Only schedule appears here."},
+                        {"file": "qmd://notes/good.md", "title": "OAuth token rotation", "score": 0.31,
+                         "snippet": "Rotate oauth refresh token after scope change.",
+                         "scored_text": "Rotate oauth refresh token after scope change."},
+                    ],
+                    "coverage": {"lexical": "complete_scoped_before_limit", "semantic": "complete_scoped_exact_vectors"},
+                    "manifest": {"index": {"id": "default"}},
+                }
+            return {"rerank_status": "unavailable"}
+        with mock.patch.object(recall, "server_post", side_effect=fake_post), \
+                mock.patch.object(recall, "local_path", return_value=None):
+            res = recall.recall("oauth refresh token schedule", settings(engine="server", rerank=False))
+        self.assertIn("or_query", captured["/search"])
+        self.assertEqual([h.uri for h in res.hits], ["qmd://notes/good.md"])
