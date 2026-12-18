@@ -126,6 +126,8 @@ class Settings:
     rerank_chars: int = 1200      # upper bound on the exact passage ranked and delivered
     rerank_clean: bool = True     # retained for config compatibility; passages always exclude metadata
     rerank_blend: float = 0.0     # 0 = order by the reranker alone; >0 also keeps some of the fusion order
+    hops: int = 1                 # 1 = single pass; 2 = add one entity-bridged 2nd hop on warm server
+    recency_boost: float = 0.0    # optional tie-breaker for newer/superseding notes within 0.15 of top rerank score
     rerank_command: str = ""      # optional external relevance judge
     rerank_timeout: float = 2.5
     log: bool = True
@@ -169,6 +171,10 @@ class Settings:
             s.rerank_clean = _as_bool(raw["rerank_clean"], False)
         if "rerank_blend" in raw:
             s.rerank_blend = float(raw["rerank_blend"])
+        if "hops" in raw or os.environ.get("CLAUDE_NOTE_RECALL_HOPS"):
+            s.hops = max(1, min(2, int(os.environ.get("CLAUDE_NOTE_RECALL_HOPS") or raw.get("hops", 1))))
+        if "recency_boost" in raw or os.environ.get("CLAUDE_NOTE_RECALL_RECENCY_BOOST"):
+            s.recency_boost = max(0.0, min(0.5, float(os.environ.get("CLAUDE_NOTE_RECALL_RECENCY_BOOST") or raw.get("recency_boost", 0.0))))
         s.rerank_command = str(raw.get("rerank_command", "") or "")
         s.log = _as_bool(raw.get("log"), True) and os.environ.get("CLAUDE_NOTE_RECALL_LOG") != "0"
         s.qmd = str(raw.get("qmd", "") or "")
@@ -198,6 +204,11 @@ goal goals proceed continue ahead going done fixed again
 WORD = re.compile(r"[^\W_][\w./-]*", re.UNICODE)
 PATHISH = re.compile(r"^(https?:|/|~|\.{1,2}/)|/")
 DATEISH = re.compile(r"^(?:19|20)\d\d(?:[-_/.]\d\d?(?:[-_/.]\d\d?)?)?$|^\d{1,2}[-/]\d{1,2}(?:[-/]\d{2,4})?$")
+TEMPORAL_CUES = frozenset(
+    "when before after ago date month year january february march april may june july august "
+    "september october november december first last latest recent earliest since until during "
+    "days weeks months years".split()
+)
 HYPHENATED = re.compile(r"[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+")
 COMPOUND = re.compile(r"[A-Za-z0-9]+(?:[_.][A-Za-z0-9]+)+")
 # Harness-generated events are not questions; searching their ids only prints misses.
@@ -238,12 +249,13 @@ def content_terms(text: str, max_terms: int = 10) -> list[str]:
             words.extend(p for p in re.split(r"[-_.]", w) if p)
         else:
             words.append(w)
+    has_temporal_cue = any(w.lower() in TEMPORAL_CUES for w in words)
     terms, seen = [], set()
     for w in words:
         lw = w.lower()
         if len(lw) < 3 or lw in STOPWORDS or lw in seen:
             continue
-        if DATEISH.match(w) or PATHISH.search(w):
+        if PATHISH.search(w) or (DATEISH.match(w) and not has_temporal_cue):
             continue
         seen.add(lw)
         terms.append(w)
@@ -567,6 +579,25 @@ def fuse(lex: list[list[dict]], vec: list[dict], settings: "Settings",
     return out, max((float(h.get("score") or 0) for h in kept_vec), default=0.0)
 
 
+def _extract_bridge_terms(items: list[dict], query_terms: set[str], limit: int = 6) -> list[str]:
+    """Extract high-signal bridging entities/identifiers from Hop 1 passages for Hop 2."""
+    counts: dict[str, tuple[int, int, str]] = {}
+    for item in items[:3]:
+        blob = " ".join(str(item.get(k) or "") for k in ("title", "scored_text", "snippet"))
+        for match in re.finditer(r"\b([A-Z][a-zA-Z0-9_-]{2,}|[A-Za-z0-9]+_[A-Za-z0-9_]+)\b", blob):
+            tok = match.group(1)
+            low = tok.casefold()
+            if len(low) < 4 or low in STOPWORDS or low in query_terms:
+                continue
+            if low in {"date", "session", "user", "assistant", "document", "facts", "batch", "conversation"}:
+                continue
+            is_prop = 1 if (tok[0].isupper() and not tok.isupper()) else 0
+            prev = counts.get(low)
+            counts[low] = (is_prop, (prev[1] if prev else 0) + 1, prev[2] if prev else tok)
+    ranked = sorted(counts.values(), key=lambda v: (-v[0], -len(v[2]), -v[1]))
+    return [tok for _, _, tok in ranked[:limit]]
+
+
 def _server_pool(prompt: str, ladder: list[list[str]], settings: "Settings", started: float,
                  result: "Result", request_id: str = "") -> Optional[dict]:
     left = lambda: settings.budget - (time.monotonic() - started)
@@ -617,6 +648,40 @@ def _server_pool(prompt: str, ladder: list[list[str]], settings: "Settings", sta
         coll = (re.match(r"qmd://([^/]+)/", h["file"]) or [None, ""])[1]
         pool[h["file"]] = {"item": h,
                            "votes": 1, "best": pos, "memory": coll in settings.memory_collections}
+    # Optional Hop 2: entity-bridged retrieval for multi-hop questions (bounded in remaining budget).
+    if settings.hops >= 2 and top and left() > 0.35:
+        bridge = _extract_bridge_terms(top[:3], query_terms, limit=6)
+        if bridge:
+            hop2_question = f"{question} {' '.join(bridge[:4])}".strip() if settings.vector else ""
+            hop2_payload = {
+                "rungs": [" ".join(bridge[:2])] if len(bridge) >= 2 else [],
+                "or_query": " ".join(bridge),
+                "question": hop2_question,
+                "collections": cols,
+                "index_id": settings.index or "default",
+                "passage_chars": settings.snippet_chars,
+                "lex_limit": settings.search_n,
+                "vec_limit": max(settings.search_n, settings.rerank_top, 25),
+            }
+            got2 = server_post(settings, "/search", hop2_payload, min(left(), settings.timeout * 0.5))
+            if isinstance(got2, dict) and not got2.get("error"):
+                fused2, _ = fuse(got2.get("lex") or [], got2.get("vec") or [], settings,
+                                 or_lex=got2.get("or_lex") or [])
+                bridge_low = {b.casefold() for b in bridge} | query_terms
+                next_pos = len(pool)
+                for h2 in fused2:
+                    uri = h2.get("file") or ""
+                    if not uri or uri in pool:
+                        continue
+                    t2 = {x.casefold() for x in WORD.findall(
+                        str(h2.get("title", "")) + " " + str(h2.get("snippet", "")) + " " + str(h2.get("scored_text", "")))}
+                    ov2 = len(bridge_low & t2)
+                    if (h2.get("lexical_votes", 0) or ov2 >= 2
+                            or (settings.vector and h2.get("vector_score", 0) >= max(0.28, settings.vector_gate - 0.08))):
+                        coll = (re.match(r"qmd://([^/]+)/", uri) or [None, ""])[1]
+                        pool[uri] = {"item": h2, "votes": 1, "best": next_pos,
+                                     "memory": coll in settings.memory_collections}
+                        next_pos += 1
     return pool
 
 
@@ -1098,6 +1163,124 @@ def _prepare_hit(item: dict, c: dict, prompt: str, settings: Settings, deadline:
     return hit
 
 
+_RECENCY_DATE_RE = re.compile(r"\b((?:19|20)\d{2})[-/](0?[1-9]|1[0-2])[-/](0?[1-9]|[12]\d|3[01])\b")
+_RECENCY_SEQ_RE = re.compile(r"(?:^|[^0-9])(\d{1,6})(?:\.md)?$")
+
+
+def _note_recency_key(hit: Hit) -> tuple[int, str, int]:
+    """Comparable chronological key from note date header or sequential filename."""
+    header = ""
+    if hit.path:
+        try:
+            with Path(hit.path).open(encoding="utf-8", errors="replace") as fh:
+                header = fh.read(512)
+        except OSError:
+            pass
+    probe = header or f"{hit.title} {hit.uri}"
+    m = _RECENCY_DATE_RE.search(probe)
+    if m:
+        iso = f"{int(m.group(1)):04d}-{int(m.group(2)):02d}-{int(m.group(3)):02d}"
+        return (2, iso, 0)
+    seq = _RECENCY_SEQ_RE.search(Path(hit.path or hit.uri).name)
+    if seq:
+        return (1, "", int(seq.group(1)))
+    return (0, "", 0)
+
+
+def pack_evidence(hits: list[Hit], prompt: str, *, char_budget: int = 32000,
+                  window_chars: int = 1600, max_windows_per_hit: int = 3) -> str:
+    """Pack query-centered, non-overlapping evidence windows across hits without starving lower ranks.
+
+    Unlike raw session concatenation (which truncates later hits when early sessions are long),
+    this allocates budget round-robin across hits (best window per hit first, then 2nd/3rd)
+    and outputs all packed notes in chronological order so temporal and update reasoning stay intact.
+    """
+    if not hits:
+        return ""
+    q_terms = {t.casefold() for t in content_terms(prompt, 32)}
+    # Also include 2-3 char proper/numeric tokens for entity/date matching
+    for w in WORD.findall(prompt or ""):
+        if len(w) >= 2 and (w.isdigit() or w[:1].isupper()):
+            q_terms.add(w.casefold())
+
+    per_hit: list[dict] = []
+    for rank, hit in enumerate(hits):
+        raw = ""
+        if hit.path:
+            try:
+                raw = Path(hit.path).read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                raw = ""
+        if not raw:
+            raw = hit.scored_text or hit.snippet or ""
+        # Strip YAML frontmatter for body windowing, keep header/date metadata
+        date_line = ""
+        for line in raw.splitlines()[:12]:
+            if line.startswith(("Date:", "created:")):
+                date_line = line.strip()
+                break
+        body = re.sub(r"\A\ufeff?---\s*\r?\n.*?\r?\n---\s*\r?\n?", "", raw, count=1, flags=re.S).strip()
+        if not body:
+            body = raw.strip()
+        label = Path(hit.path or hit.uri).name
+        header = f"## [{label}] {hit.title}" + (f" ({date_line})" if date_line else "")
+        recency = _note_recency_key(hit)
+
+        if len(body) <= window_chars * max_windows_per_hit:
+            windows = [(0, body)]
+        else:
+            step = max(200, int(window_chars * 0.6))
+            scored: list[tuple[float, int, str]] = []
+            for start in range(0, len(body), step):
+                chunk = body[start:start + window_chars].strip()
+                if not chunk:
+                    continue
+                words = set(w.casefold() for w in WORD.findall(chunk))
+                overlap = q_terms & words
+                score = sum(1.0 + min(len(t), 16) / 16.0 for t in overlap)
+                # Slight tie-break toward later turns in a session (updates/conclusions)
+                scored.append((score + 0.01 * (start / max(1, len(body))), start, chunk))
+            scored.sort(key=lambda x: -x[0])
+            chosen: list[tuple[int, str]] = []
+            for _, start, chunk in scored:
+                if len(chosen) >= max_windows_per_hit:
+                    break
+                if any(abs(start - s) < window_chars * 0.5 for s, _ in chosen):
+                    continue
+                chosen.append((start, chunk))
+            chosen.sort(key=lambda x: x[0])
+            windows = chosen or [(0, body[:window_chars])]
+
+        per_hit.append({"rank": rank, "recency": recency, "header": header,
+                        "windows": windows, "selected": []})
+
+    # Round-robin budget allocation: every hit gets its #1 window before any hit gets #2/#3
+    used = sum(len(item["header"]) + 16 for item in per_hit)
+    for round_idx in range(max_windows_per_hit):
+        for item in per_hit:
+            if round_idx >= len(item["windows"]):
+                continue
+            start, chunk = item["windows"][round_idx]
+            if used + len(chunk) + 12 <= char_budget:
+                item["selected"].append((start, chunk))
+                used += len(chunk) + 12
+            elif not item["selected"] and char_budget - used > 300:
+                avail = char_budget - used - 12
+                item["selected"].append((start, chunk[:avail]))
+                used = char_budget
+
+    # Output in chronological order so later sessions naturally supersede earlier ones
+    per_hit.sort(key=lambda item: (item["recency"], item["rank"]))
+    blocks = []
+    for item in per_hit:
+        if not item["selected"]:
+            continue
+        item["selected"].sort(key=lambda x: x[0])
+        joined = "\n[...]\n".join(c for _, c in item["selected"])
+        blocks.append(f"{item['header']}\n{joined}")
+    return "\n\n---\n\n".join(blocks)
+
+
 def _rank_passages(prompt: str, candidates: list[Hit], settings: Settings, result: Result, deadline: float) -> list[Hit]:
     if result.engine != "server" or not settings.rerank or len(candidates) < 2:
         return candidates
@@ -1175,7 +1358,21 @@ def _rank_passages(prompt: str, candidates: list[Hit], settings: Settings, resul
         result.coverage["rerank"] = "invalid_scores"
         return candidates
     positions = {h.passage_id: i for i, h in enumerate(top)}
-    top.sort(key=lambda h: -(numeric[h.passage_id] + settings.rerank_blend / (1 + positions[h.passage_id])))
+    recency_bonus: dict[str, float] = {}
+    if settings.recency_boost > 0 and numeric:
+        best_score = max(numeric.values())
+        keys = {h.passage_id: _note_recency_key(h) for h in top}
+        ordered_keys = sorted(set(k for k in keys.values() if k[0] > 0))
+        denom = max(1, len(ordered_keys) - 1)
+        rank_map = {k: (i / denom if denom else 1.0) for i, k in enumerate(ordered_keys)}
+        for h in top:
+            # Only apply recency tie-breaker when relevance is within 0.15 of the top hit,
+            # so an irrelevant newer note can never outrank a relevant older note.
+            if numeric[h.passage_id] >= best_score - 0.15 and keys[h.passage_id] in rank_map:
+                recency_bonus[h.passage_id] = settings.recency_boost * rank_map[keys[h.passage_id]]
+    top.sort(key=lambda h: -(numeric[h.passage_id]
+                             + settings.rerank_blend / (1 + positions[h.passage_id])
+                             + recency_bonus.get(h.passage_id, 0.0)))
     result.reranked = True
     result.coverage["rerank"] = "exact_passage"
     return top + tail

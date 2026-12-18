@@ -1042,3 +1042,56 @@ class SqliteFallbackTests(unittest.TestCase):
             res = recall.recall("oauth refresh token schedule", settings(engine="server", rerank=False))
         self.assertIn("or_query", captured["/search"])
         self.assertEqual([h.uri for h in res.hits], ["qmd://notes/good.md"])
+
+    def test_temporal_queries_preserve_dates_while_nontemporal_queries_drop_them(self):
+        self.assertNotIn("2023-05-07", recall.content_terms("Notes from 2023-05-07 about oauth rotation"))
+        self.assertIn("2023-05-07", recall.content_terms("When did the oauth rotation happen before 2023-05-07?"))
+
+    def test_pack_evidence_preserves_every_hit_within_budget_in_chronological_order(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p1 = Path(tmp) / "session-02.md"
+            p2 = Path(tmp) / "session-01.md"
+            p1.write_text("---\ntitle: Later\ncreated: 2023-06-10\n---\n\n" + ("noise " * 500) + "\nRoscioli deli near Vatican\n")
+            p2.write_text("---\ntitle: Earlier\ncreated: 2023-05-01\n---\n\nFirst trip to Rome and Vatican museum.\n")
+            hits = [
+                recall.Hit(uri="qmd://n/session-02.md", title="Later", snippet="", collection="n", path=str(p1)),
+                recall.Hit(uri="qmd://n/session-01.md", title="Earlier", snippet="", collection="n", path=str(p2)),
+            ]
+            packed = recall.pack_evidence(hits, "deli near Vatican", char_budget=2500, window_chars=800)
+            self.assertIn("Roscioli", packed)
+            self.assertIn("First trip to Rome", packed)
+            # Chronological order: Earlier (2023-05-01) comes before Later (2023-06-10)
+            self.assertLess(packed.index("Earlier"), packed.index("Later"))
+
+    def test_two_hop_entity_bridge_adds_second_hop_candidates(self):
+        calls = []
+        def fake_post(s, path, body, timeout):
+            calls.append((path, body))
+            if path == "/search" and len(calls) == 1:
+                return {
+                    "lex": [[{"file": "qmd://n/hop1.md", "title": "Hop 1", "lexical_evidence": True,
+                              "snippet": "Alice works as a principal engineer at MeridianLabs in Zurich.",
+                              "scored_text": "Alice works as a principal engineer at MeridianLabs in Zurich."}]],
+                    "or_lex": [], "vec": [],
+                    "coverage": {"lexical": "complete_scoped_before_limit", "semantic": "complete_scoped_exact_vectors"},
+                    "manifest": {"index": {"id": "default"}},
+                }
+            if path == "/search" and len(calls) == 2:
+                return {
+                    "lex": [],
+                    "or_lex": [{"file": "qmd://n/hop2.md", "title": "MeridianLabs HQ",
+                                "snippet": "MeridianLabs in Zurich was founded in 2019.",
+                                "scored_text": "MeridianLabs in Zurich was founded in 2019."}],
+                    "vec": [{"file": "qmd://n/hop2.md", "title": "MeridianLabs HQ", "score": 0.45,
+                             "snippet": "MeridianLabs in Zurich was founded in 2019.",
+                             "scored_text": "MeridianLabs in Zurich was founded in 2019."}],
+                    "coverage": {"lexical": "complete_scoped_before_limit", "semantic": "complete_scoped_exact_vectors"},
+                    "manifest": {"index": {"id": "default"}},
+                }
+            return {"rerank_status": "unavailable"}
+        with mock.patch.object(recall, "server_post", side_effect=fake_post), \
+                mock.patch.object(recall, "local_path", return_value=None):
+            res = recall.recall("When was Alice employer founded?", settings(engine="server", rerank=False, hops=2))
+        self.assertEqual(len([c for c in calls if c[0] == "/search"]), 2)
+        self.assertIn("MeridianLabs", calls[1][1]["or_query"])
+        self.assertEqual([h.uri for h in res.hits], ["qmd://n/hop1.md", "qmd://n/hop2.md"])

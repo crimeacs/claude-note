@@ -208,6 +208,20 @@ claude-note eval report --json    # machine-readable report for agents
 
 See [docs/evals.md](docs/evals.md) and the opt-in [captured-experience learning loop study](experiments/learning_curve/README.md) ([public study results](docs/learning-loop-public-study-2026-10-30.md)).
 
+### Public Memory Benchmarks (`v2.4.0`, 100% Local Retrieval, $0 API Cost)
+
+Measured locally with `claude-note`'s warm QMD 2.8.3 hybrid engine (BM25 `AND`+`OR` + local GGUF embeddings + local reranker + 2-hop entity bridge + recency tie-breaker) on isolated temporary vaults:
+
+| Benchmark | Split / Scale | Retrieval | End-to-End QA *(Haiku + Sonnet judge)* |
+|---|---|---:|---:|
+| **LongMemEval-S** | Stratified 60q (10/cat, 2,856 sessions) | **98.3% R@4/R@5** · **91.7% R@1** · **0.946 MRR** | **93.3%** *(100% on knowledge-update, single-session user & assistant; 90% on multi-session & temporal)* |
+| **LongMemEval-S** | Full 500q (23,867 sessions, Lexical BM25 only) | **91.4% R@5** · **92.4% R@10** · 129 ms p50 | — |
+| **MemoryAgentBench** | Conflict Resolution (`6K → 262K` tokens, 400q) | **97–100% R@5** · **86–94% R@1** *(+24–33 pts R@1 via recency)* | — |
+| **MemoryAgentBench** | Accurate Retrieval (`197K` / `421K` multi-hop, 200q) | **95.0% R@5** *(197K)* · **83.0% R@5** *(421K, +21 pts via 2-hop)* | — |
+| **LoCoMo** | Stratified 100q (25/cat, 272 sessions) | **96.0% R@8** *(single-hop & multi-hop)* | **81.8%** dataset-weighted *(**96.0%** single-hop, 76.0% temporal)* |
+
+*Zero cloud retrieval APIs, zero external vector databases — every index is a local SQLite + Markdown vault.*
+
 ---
 
 ## Configuration
