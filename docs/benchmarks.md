@@ -48,6 +48,17 @@ Measured on **2026-12-18** against `claude-note v2.4.0–v2.5.0` running 100% lo
 - **BEIR `SciFact`:** `claude-note` (`0.7052` NDCG@10) beats published BM25 (`0.665`), Contriever (`0.677`), and OpenAI `text-embedding-3-small` (`0.678`).
 - **BEIR `NFCorpus`:** `claude-note` (`0.3210` NDCG@10) matches standard BM25 (`0.325`) and Contriever (`0.328`).
 
+### How `claude-note v2.5.0` Compares to Cloud & Local Memory Systems
+
+| System | Infrastructure & Memory Cost | LongMemEval-S Retrieval (500q) | LongMemEval-S E2E (500q) | Coding-Agent Hooks & Sentinel |
+|---|---|---:|---:|---|
+| **`claude-note v2.5.0`** | **100% local Markdown + QMD ($0 API)** | **96.8% R@5 · 97.6% R@8** | **85.4%** *(Haiku + Sonnet judge)* | **Claude Code, Codex, Antigravity, OpenCode** |
+| **MemPalace** | Local vector store | 96.6% R@5 | — | — |
+| **Full-Context GPT-4o** | Cloud LLM (115K+ tok/query) | — | 60.2% | — |
+| **Zep (Graphiti)** | Cloud/self-hosted KG + LLM | — | 71.2% | — |
+| **Mastra OM (GPT-4o)** | Cloud LLM observational memory | — | 84.2% *(94.9% GPT-5-mini)* | — |
+| **Honcho** | Paid cloud API + background LLM dreaming | Not published | **90.4%** *(Haiku)* · **92.6%** *(Gemini 3 Pro)* | Chat memory API only |
+
 ---
 
 ## 2. Stratified Sample Evaluations (`seed=42`, End-to-End QA & Ablations)

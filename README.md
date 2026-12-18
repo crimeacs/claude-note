@@ -9,9 +9,12 @@ A local, multi-assistant memory loop for **Claude Code**, **Codex**, **Google An
 [![Release](https://img.shields.io/github/v/release/crimeacs/claude-note?color=2ea44f&label=release)](https://github.com/crimeacs/claude-note/releases/latest)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776ab)](pyproject.toml)
 [![Zero Dependencies](https://img.shields.io/badge/runtime%20deps-stdlib%20only-0969da)](pyproject.toml)
+[![LongMemEval-S 500q](https://img.shields.io/badge/LongMemEval--S%20500q-96.8%25%20R%405%20%7C%2085.4%25%20E2E-2ea44f)](docs/benchmarks.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-[Quick Install](#quick-install) · [How It Works](#how-the-memory-loop-works) · [Supported Assistants](#supported-assistants) · [Everyday Use](#everyday-use) · [Evals](#measure-it) · [Docs](#documentation)
+[Quick Install](#quick-install) · [How It Works](#how-the-memory-loop-works) · [Supported Assistants](#supported-assistants) · [Benchmarks](docs/benchmarks.md) · [Everyday Use](#everyday-use) · [Docs](#documentation)
+
+**Verified full-split benchmarks (100% local, $0 memory API cost):** **96.8% R@5 / 97.6% R@8** & **85.4% E2E** on full 500/500 LongMemEval-S · **0.7052 NDCG@10** on full BEIR SciFact (beating OpenAI `text-embedding-3-small`) · **97–100% R@5** on 262K-token Conflict Resolution · [Full honest report & cloud comparison →](docs/benchmarks.md)
 
 </div>
 
@@ -227,6 +230,8 @@ Measured locally with `claude-note v2.5.0` + QMD `2.8.3` in isolated temporary v
 **Stratified Samples (`seed=42`, End-to-End QA with Haiku + Sonnet judge):**
 - **HotpotQA Multi-Hop (100 hard QA, 984-doc pool):** **93.0% Both@10**, **91.0% E2E QA**.
 - **LoCoMo (100q, 25/cat):** **96.0% single-hop E2E**, **81.8%** dataset-weighted E2E.
+
+**Where we win vs. cloud memory APIs:** On full 500/500 LongMemEval-S, `claude-note` beats MemPalace (`96.6%` R@5) on local retrieval (**96.8% R@5 / 97.6% R@8**) and beats Full-Context GPT-4o (`60.2%`), Zep (`71.2%`), and Mastra Observational Memory GPT-4o (`84.2%`) on E2E QA (**85.4%** on Haiku, including **100%** `single-session-assistant`, **95.7%** `single-session-user`, **94.9%** `knowledge-update`) at **$0 memory API cost**. Cloud dreaming systems (e.g., Honcho at `90.4%` Haiku) still lead on raw-transcript multi-session counting (`72.9%`) and implicit preference (`60.0%`) where background LLM profile synthesis helps — full breakdown in **[docs/benchmarks.md](docs/benchmarks.md)**.
 
 ---
 
