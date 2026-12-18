@@ -529,7 +529,8 @@ def _source_key(item: dict) -> tuple[str, str]:
     return source or str(item.get("file") or item.get("path") or ""), revision
 
 
-def fuse(lex: list[list[dict]], vec: list[dict], settings: "Settings") -> tuple[list[dict], float]:
+def fuse(lex: list[list[dict]], vec: list[dict], settings: "Settings",
+         or_lex: Optional[list[dict]] = None) -> tuple[list[dict], float]:
     """Reciprocal-rank fusion of the keyword rungs and the meaning list (weight `vector_weight`),
     within configured collections. Equal titles are never identity evidence."""
     # `collections = []` means every collection. The memory collections only widen an explicit
@@ -551,6 +552,11 @@ def fuse(lex: list[list[dict]], vec: list[dict], settings: "Settings") -> tuple[
             score[key] = score.get(key, 0.0) + 1 / (60 + pos + 3 * ri)
             old = meta.get(key, {})
             meta[key] = {**h, "lexical_votes": old.get("lexical_votes", 0) + 1}
+    for pos, h in enumerate(x for x in (or_lex or []) if keep(x)):
+        key = _source_key(h)
+        score[key] = score.get(key, 0.0) + 0.6 / (60 + pos)
+        old = meta.get(key, {})
+        meta[key] = {**h, **old, "or_lexical": True}
     kept_vec = [h for h in vec if keep(h)]
     for pos, h in enumerate(kept_vec):
         key = _source_key(h)
@@ -566,11 +572,15 @@ def _server_pool(prompt: str, ladder: list[list[str]], settings: "Settings", sta
     left = lambda: settings.budget - (time.monotonic() - started)
     question, query_partial = semantic_intent(prompt)
     cols = list(dict.fromkeys(settings.collections + settings.memory_collections)) if settings.collections else []
-    got = server_post(settings, "/search", {"request_id": request_id, "rungs": [" ".join(r) for r in ladder],
-                      "question": question if settings.vector else "", "collections": cols,
-                      "index_id": settings.index or "default", "passage_chars": settings.snippet_chars,
-                      "lex_limit": settings.search_n, "vec_limit": max(settings.search_n, settings.rerank_top)},
-                      min(left(), settings.timeout))
+    server_rungs = [*ladder, *complementary_pairs(ladder)][:8]
+    or_query = " ".join(ladder[0][:10]) if ladder and len(ladder[0]) >= 2 else ""
+    payload = {"request_id": request_id, "rungs": [" ".join(r) for r in server_rungs],
+               "question": question if settings.vector else "", "collections": cols,
+               "index_id": settings.index or "default", "passage_chars": settings.snippet_chars,
+               "lex_limit": settings.search_n, "vec_limit": max(settings.search_n, settings.rerank_top, 30)}
+    if or_query:
+        payload["or_query"] = or_query
+    got = server_post(settings, "/search", payload, min(left(), settings.timeout))
     if got is None:
         return None
     if isinstance(got.get("client_transport"), dict):
@@ -587,13 +597,18 @@ def _server_pool(prompt: str, ladder: list[list[str]], settings: "Settings", sta
     if result.manifest.get("index", {}).get("id", settings.index or "default") != (settings.index or "default"):
         result.reason = "server index identity does not match request"
         return None
-    fused, best_vec = fuse(got.get("lex") or [], got.get("vec") or [], settings)
+    fused, best_vec = fuse(got.get("lex") or [], got.get("vec") or [], settings, or_lex=got.get("or_lex") or [])
     top = []
     query_terms = {x.casefold() for x in content_terms(prompt, 64)}
     for h in fused:
         text_terms = {x.casefold() for x in WORD.findall(str(h.get("title", "")) + " " + str(h.get("snippet", "")) + " " + str(h.get("scored_text", "")))}
-        lexical = h.get("lexical_votes", 0) and (h.get("lexical_evidence") or bool(query_terms & text_terms))
-        if not settings.vector or lexical or h.get("vector_score", 0) >= settings.vector_gate:
+        overlap = len(query_terms & text_terms)
+        lexical = bool(h.get("lexical_votes", 0) and (h.get("lexical_evidence") or overlap >= 1))
+        or_corroborated = bool(
+            h.get("or_lexical")
+            and (overlap >= 2 or (settings.vector and h.get("vector_score", 0) >= 0.28))
+        )
+        if lexical or or_corroborated or (settings.vector and h.get("vector_score", 0) >= settings.vector_gate):
             top.append(h)
     if not top and fused:
         result.reason = f"no admissible lexical evidence or close meaning (best {best_vec:.2f} < {settings.vector_gate})"
