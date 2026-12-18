@@ -208,19 +208,24 @@ claude-note eval report --json    # machine-readable report for agents
 
 See [docs/evals.md](docs/evals.md) and the opt-in [captured-experience learning loop study](experiments/learning_curve/README.md) ([public study results](docs/learning-loop-public-study-2026-10-30.md)).
 
-### Public Memory Benchmarks (`v2.4.0`, 100% Local Retrieval, $0 API Cost)
+### Public Memory & Retrieval Benchmarks (`v2.4.0`, 100% Local Retrieval, $0 API Cost)
 
-Measured locally with `claude-note`'s warm QMD 2.8.3 hybrid engine (BM25 `AND`+`OR` + local GGUF embeddings + local reranker + 2-hop entity bridge + recency tie-breaker) on isolated temporary vaults:
+Measured locally with `claude-note v2.4.0` + QMD `2.8.3` in isolated temporary vaults (zero cloud retrieval APIs). Full methodology, ablations, and failure analysis: **[docs/benchmarks.md](docs/benchmarks.md)**.
 
-| Benchmark | Split / Scale | Retrieval | End-to-End QA *(Haiku + Sonnet judge)* |
-|---|---|---:|---:|
-| **LongMemEval-S** | Stratified 60q (10/cat, 2,856 sessions) | **98.3% R@4/R@5** · **91.7% R@1** · **0.946 MRR** | **93.3%** *(100% on knowledge-update, single-session user & assistant; 90% on multi-session & temporal)* |
-| **LongMemEval-S** | Full 500q (23,867 sessions, Lexical BM25 only) | **91.4% R@5** · **92.4% R@10** · 129 ms p50 | — |
-| **MemoryAgentBench** | Conflict Resolution (`6K → 262K` tokens, 400q) | **97–100% R@5** · **86–94% R@1** *(+24–33 pts R@1 via recency)* | — |
-| **MemoryAgentBench** | Accurate Retrieval (`197K` / `421K` multi-hop, 200q) | **95.0% R@5** *(197K)* · **83.0% R@5** *(421K, +21 pts via 2-hop)* | — |
-| **LoCoMo** | Stratified 100q (25/cat, 272 sessions) | **96.0% R@8** *(single-hop & multi-hop)* | **81.8%** dataset-weighted *(**96.0%** single-hop, 76.0% temporal)* |
+**Full Official Splits (zero sampling):**
+| Benchmark | Official Split | Metric | `claude-note v2.4.0` | Reference Baselines |
+|---|---|---|---:|---|
+| **BEIR `SciFact`** | Full test (300q, 5,183 docs) | **NDCG@10** / R@10 | **0.7052** / **81.5%** | BM25 `0.665` · Contriever `0.677` · OpenAI-3-small `0.678` |
+| **BEIR `NFCorpus`** | Full test (323q, 3,633 docs) | **NDCG@10** / MRR@10 | **0.3210** / **0.5784** | BM25 `0.325` · Contriever `0.328` |
+| **LongMemEval-S** | Full 500q (23,867 sessions, Lexical BM25) | **R@5** / R@10 | **91.4%** / **92.4%** | Top published BM25 ceiling `91.4%` |
+| **MemoryAgentBench** | Full Conflict (`6K–262K`, 400q) | **R@5** / **R@1** | **97–100%** / **86–94%** | Long-context LLMs degrade sharply past 32K |
+| **MemoryAgentBench** | Full Retrieval (`197K` / `421K` multi-hop, 200q) | **R@5** / R@10 | **95% / 83%** · **98% / 85%** | +10 to +21 pts from 2-hop entity bridging |
 
-*Zero cloud retrieval APIs, zero external vector databases — every index is a local SQLite + Markdown vault.*
+**Stratified Samples (`seed=42`, End-to-End QA with Haiku + Sonnet judge):**
+- **LongMemEval-S (60q, 10/cat):** **98.3% R@4/R@5**, **93.3% E2E QA** *(100% on `knowledge-update`, `single-session-user`, `single-session-assistant`; 90% on `multi-session` & `temporal-reasoning`)*.
+- **HotpotQA Multi-Hop (100 hard QA, 984-doc pool):** **93.0% Both@10**, **91.0% E2E QA**.
+- **LoCoMo (100q, 25/cat):** **96.0% single-hop E2E**, **81.8%** dataset-weighted E2E.
+- **BEAM-100K (100q, 10/ability):** **45.0% E2E** *(80% abstention, 70% instruction/preference; 0% whole-history summarization & event ordering — documented in [docs/benchmarks.md](docs/benchmarks.md))*.
 
 ---
 
@@ -277,7 +282,7 @@ node --test tests/*.test.mjs
 | [Recall, sentinel & remember](docs/recall.md) | Multi-rung search, hybrid fusion, warm server, and sentinel rules |
 | [OpenCode V1 integration](docs/opencode.md) | Plugin setup, capture lifecycle, and recovery |
 | [Document ingestion](docs/document-ingestion.md) | Turning PDFs, DOCX, and Markdown into atomic vault notes |
-| [Evals](docs/evals.md) | Measuring recall precision, live hit rate, and A/B answer quality |
+| [Evals](docs/evals.md) & [Public Benchmarks](docs/benchmarks.md) | Measuring recall precision, live hit rate, and public benchmark results |
 | [Commands](docs/commands.md) & [Configuration](docs/configuration.md) | Complete CLI and `config.toml` / `[egress]` reference |
 | [Hooks](docs/hook-setup.md) & [Services](docs/service-setup.md) | Hook payloads, launchd/systemd units, and schedules |
 | [Architecture](docs/architecture.md) & [Current system](docs/current-system.md) | Stages, trust boundaries, provenance, and freshness proofs |
