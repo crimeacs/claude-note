@@ -711,6 +711,9 @@ def main() -> int:
     from .opencode import add_parsers as add_opencode_parsers
     add_opencode_parsers(subparsers)
 
+    from .timeline import add_parser as add_timeline_parser
+    add_timeline_parser(subparsers)
+
     # install-codex-hooks command
     codex_parser = subparsers.add_parser(
         "install-codex-hooks", help="Add claude-note to ~/.codex/hooks.json (Codex CLI and ChatGPT app)"

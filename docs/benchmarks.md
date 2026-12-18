@@ -25,6 +25,7 @@ Measured on **2026-12-18** against `claude-note v2.4.0` (commit `2574669`) runni
 | **MemoryAgentBench** | `ruler_qa1_197K` (Accurate Retrieval, 197K tok) | Hybrid + 2-hop | 100 | **95.0% R@5** | R@1 `74.0%` · R@10 `98.0%` · MRR `0.829` | 921 ms |
 | **MemoryAgentBench** | `ruler_qa2_421K` (Multi-Hop, 421K tok) | Hybrid + 2-hop | 100 | **83.0% R@5** | R@1 `37.0%` · R@10 `85.0%` · MRR `0.556` | 1,196 ms |
 | **LoCoMo** *(v2.3.0 baseline)* | Full non-adversarial (272 sessions, pre-BM25-OR) | Hybrid + Rerank | 1,536 | **85.1% R@5** | R@1 `65.0%` · R@10 `88.5%` · MRR `0.732` | 724 ms |
+| **BEAM-100K** *(v2.5.0)* | Full 400q (20 × 100K-tok convs, 10 abilities) | Hybrid + 2-hop + Rolling `_timeline.md` | 400 | **49.8% E2E** *(strict binary YES/NO)* | `preference` **85.0%** · `instruction` **82.5%** · `abstention` **82.5%** · `knowledge_update` **70.0%** · `temporal` **55.0%** | 1,362 ms |
 
 **Context vs. Published Full-Split Baselines:**
 - **BEIR `SciFact`:** `claude-note v2.4.0` (`0.7052` NDCG@10) beats published BM25 (`0.665`), Contriever (`0.677`), and OpenAI `text-embedding-3-small` (`0.678`) using 100% local QMD models.
@@ -42,7 +43,7 @@ These runs evaluate End-to-End QA (retrieval → `claude -p --model haiku` answe
 | **LongMemEval-S** | 60q stratified (10/cat × 6 cats, 2,856 sessions) | **98.3% R@4/R@5** · **91.7% R@1** · **0.946 MRR** | **93.3%** *(56/60)* | `knowledge-update` 100%, `single-session-user` 100%, `single-session-assistant` 100%, `multi-session` 90%, `temporal-reasoning` 90%, `single-session-preference` 80%. *(Honcho full-500q: 90.4% Haiku / 92.6% Gemini 3 Pro; MemPalace full-500q retrieval: 96.6% R@5).* |
 | **HotpotQA** | 100 hard QA (50 bridge + 50 comparison, shared 984-doc corpus) | **93.0% Both@10** · **85.0% Both@5** | **91.0%** *(91/100)* | Both supporting Wikipedia docs retrieved from 984-doc pool with `hops=2`. |
 | **LoCoMo** | 100q stratified (25/cat × 4 cats, 272 sessions) | **96.0% R@8** *(single-hop & multi-hop)* | **81.8%** dataset-weighted *(70.0% equal-weight)* | `single-hop` **96%**, `temporal` 76%, `multi-hop` 56%, `open-domain` 52%. *(Raw Haiku baseline: 75.6%; Honcho full: 89.9%; Mem0 full: 92.5%).* |
-| **BEAM-100K** | 100q stratified (10/ability × 10 abilities, 20 × 100K-tok convs) | Top-6 episodes (1,175 ms p50) | **45.0%** *(0.450)* | `abstention` **80%**, `instruction_following` 70%, `preference_following` 70%, `information_extraction` 60%, `knowledge_update` 60%, `multi_session_reasoning` 50%, `temporal_reasoning` 40%, `contradiction_resolution` 20%, `event_ordering` **0%**, `summarization` **0%**. *(Honcho full: 0.630).* |
+| **BEAM-100K** *(v2.4.0 ablation, no timeline)* | 100q stratified (10/ability × 10 abilities) | Top-6 episodes (1,175 ms p50) | **45.0%** *(0.450)* | Superseded by full 400/400 `v2.5.0` run above (**49.8%** strict binary; +15 pts preference/temporal/contradiction, +12.5 pts instruction, +10 pts knowledge_update with `_timeline.md`). *(Honcho full uses partial-credit rubric: 0.630).* |
 
 ---
 
