@@ -359,6 +359,62 @@ def _record_reason(counts: dict, key: str, reason: str) -> None:
     reasons[reason] = reasons.get(reason, 0) + 1
 
 
+_REMEMBER_BLOCK_RE = re.compile(r"<!-- claude-note:remember-[0-9a-f]+:start -->")
+
+
+def _is_remember_note(text: str) -> bool:
+    """True when a note was written directly via `claude-note remember`."""
+    return bool(_REMEMBER_BLOCK_RE.search(text))
+
+
+def list_revocations() -> list[dict]:
+    """Return all currently queued revocations from push state."""
+    state = _load_state()
+    return [r for r in state["revocations"] if isinstance(r, dict)]
+
+
+def resolve_revocations(action: str, sources: Optional[list[str]] = None, *, apply_all: bool = False) -> dict:
+    """Acknowledge queued revocations after owner review.
+
+    `action` must be 'confirm-removed' (remote copy withdrawn) or 'keep' (owner
+    accepts the existing remote copy as-is). Matching receipts are cleared from
+    the bound destination so subsequent pushes do not immediately re-queue the
+    same revocation.
+    """
+    if action not in {"confirm-removed", "keep"}:
+        raise ValueError(f"Unsupported revocation action: {action}")
+    wanted = {str(s).strip() for s in (sources or []) if str(s).strip()}
+    if not apply_all and not wanted:
+        raise ValueError("Specify at least one source path or --all")
+    state = _load_state()
+    retained = []
+    resolved = []
+    for rev in state["revocations"]:
+        if not isinstance(rev, dict):
+            retained.append(rev)
+            continue
+        source = str(rev.get("source", ""))
+        if apply_all or source in wanted:
+            resolved.append(rev)
+            dest = rev.get("destination")
+            if isinstance(dest, dict):
+                key = _destination_key(dest)
+                record = state["destinations"].get(key)
+                if isinstance(record, dict) and isinstance(record.get("notes"), dict):
+                    record["notes"].pop(source, None)
+        else:
+            retained.append(rev)
+    if resolved:
+        state["revocations"] = retained
+        _save_state(state)
+    return {
+        "action": action,
+        "resolved": len(resolved),
+        "remaining": len(retained),
+        "sources": [str(r.get("source", "")) for r in resolved],
+    }
+
+
 def _revocation_reasons(revocations: list) -> dict:
     reasons = {}
     for revocation in revocations:
@@ -495,7 +551,9 @@ def run(dry_run: bool = False, vault: Optional[Path] = None, client=None, limit:
                     _queue_revocation(state, destination, rel.as_posix(), "audience-revoked", receipts[rel.as_posix()])
                 continue
             from .verified_claims import parse as parse_claims
-            if frontmatter(text).get("assistant") and not egress.derivations(text):
+            assistant_val = frontmatter(text).get("assistant", "").strip().lower()
+            if (assistant_val and assistant_val != "human"
+                    and not egress.derivations(text) and not _is_remember_note(text)):
                 raise egress.EgressDenied("Generated note has no bound derivation sources")
             if any("staging" not in claim.audiences for claim in parse_claims(text)):
                 raise egress.EgressDenied("Derived claim does not permit staging")

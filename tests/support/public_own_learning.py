@@ -292,8 +292,9 @@ class PublicBridge:
                     "source_spans": ["synthetic://uncaptured#L1@" + "0" * 64] if wrong_span else anchors}]}
                 def deterministic_transport(command, **kwargs):
                     self.transport_calls += 1
+                    payload = kwargs.get("input") if kwargs.get("input") is not None else command[-1]
                     if (command[0] != "/public-injected-extractor-never-execute" or
-                            not all(anchor in command[-1] for anchor in anchors) or body not in command[-1]):
+                            not all(anchor in payload for anchor in anchors) or body not in payload):
                         raise BridgeError("unexpected extraction transport")
                     if fail_transport:
                         raise RuntimeError("authored public extraction interruption")

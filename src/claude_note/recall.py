@@ -151,11 +151,11 @@ class Settings:
         for name in ("timeout", "budget", "rerank_timeout"):
             if name in raw:
                 setattr(s, name, float(raw[name]))
-        s.index = str(raw.get("index", "") or os.environ.get("CLAUDE_NOTE_RECALL_INDEX", ""))
+        s.index = str(os.environ.get("CLAUDE_NOTE_RECALL_INDEX") or raw.get("index", "") or "")
         if "skip_paths" in raw:
             s.skip_paths = _as_list(raw["skip_paths"])
         s.single_term_fallback = _as_bool(raw.get("single_term_fallback"), False)
-        s.engine = str(raw.get("engine", "auto") or "auto")
+        s.engine = str(os.environ.get("CLAUDE_NOTE_RECALL_ENGINE") or raw.get("engine", "auto") or "auto")
         s.server_url = str(raw.get("server_url", s.server_url) or s.server_url).rstrip("/")
         s.vector = _as_bool(raw.get("vector"), True)
         s.rerank = _as_bool(raw.get("rerank"), True)

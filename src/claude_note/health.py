@@ -319,7 +319,10 @@ def report() -> dict:
         "push": push,
         "import_sweep": sweep,
         "hooks": {"claude_code": _hooks_installed(HOME / ".claude/settings.json"),
-                  "codex": _hooks_installed(HOME / ".codex/hooks.json")},
+                  "codex": _hooks_installed(HOME / ".codex/hooks.json"),
+                  "antigravity": _hooks_installed(HOME / ".gemini/config/plugins/claude-note/hooks.json"),
+                  "opencode": (Path(os.environ.get("XDG_CONFIG_HOME", str(HOME / ".config")))
+                               / "opencode/plugins/claude-note.js").is_file()},
         "queue_files": len(list(queue_dir.glob("*.jsonl"))) if queue_dir and queue_dir.is_dir() else 0,
         "notes": _notes(vault) if vault and vault.is_dir() else None,
         "synthesis": _synthesis(vault) if vault and vault.is_dir() else None,

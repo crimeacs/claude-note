@@ -306,6 +306,35 @@ def cmd_push(args) -> int:
     from . import push
     if args.install_agent:
         return install_push_agent()
+    list_revs = getattr(args, "list_revocations", False)
+    confirm_removed = getattr(args, "confirm_removed", False)
+    keep_revoked = getattr(args, "keep_revoked", False)
+    if getattr(args, "push_action", None) == "revocations" or list_revs or confirm_removed or keep_revoked:
+        if confirm_removed and keep_revoked:
+            print("claude-note push: choose either --confirm-removed or --keep", file=sys.stderr)
+            return 2
+        if confirm_removed or keep_revoked:
+            action = "confirm-removed" if confirm_removed else "keep"
+            try:
+                res = push.resolve_revocations(action, getattr(args, "sources", None) or [],
+                                               apply_all=getattr(args, "all", False))
+            except ValueError as exc:
+                print(f"claude-note push revocations: {exc}", file=sys.stderr)
+                return 2
+            print(f"Resolved {res['resolved']} revocation(s) ({action}); {res['remaining']} remaining.")
+            return 0
+        revs = push.list_revocations()
+        if not revs:
+            print("No queued revocations.")
+            return 0
+        for rev in revs:
+            dest = rev.get("destination") or {}
+            org = dest.get("organizationId", "") if isinstance(dest, dict) else ""
+            rev_sha = str(rev.get("revision", ""))[:12]
+            print(f"  {rev.get('source', '')}  reason={rev.get('reason', 'unknown')}  rev={rev_sha}  org={org}")
+        print("\nResolve with: claude-note push revocations --confirm-removed <source...> (or --all)")
+        print("          or: claude-note push revocations --keep <source...> (or --all)")
+        return 0
     counts = push.run(dry_run=args.dry_run, limit=args.limit, resend_legacy=args.resend_legacy)
     label = "would push" if args.dry_run else "pushed"
     print(f"{label}: {counts['pushed']}  unchanged: {counts['unchanged']}  redacted: {counts['redacted']}  "
@@ -663,12 +692,24 @@ def main() -> int:
     push_parser = subparsers.add_parser(
         "push", help="Push curated notes (redacted) to the shared Foresyn vault inbox"
     )
+    push_parser.add_argument("push_action", nargs="?", choices=["revocations"],
+                             help="Optional sub-action: 'revocations' lists or resolves queued revocations")
+    push_parser.add_argument("sources", nargs="*", help="Source path(s) for revocation resolution")
     push_parser.add_argument("--dry-run", "-n", action="store_true", help="Count only; no network")
     push_parser.add_argument("--limit", type=int, default=0, help="Push at most N notes this run")
     push_parser.add_argument("--resend-legacy", action="store_true",
                              help="Explicitly send unchanged legacy notes whose previous destination is unknown")
     push_parser.add_argument("--install-agent", action="store_true", help="Install the daily 03:00 launchd agent")
+    push_parser.add_argument("--list-revocations", action="store_true", help="List queued revocations needing review")
+    push_parser.add_argument("--confirm-removed", action="store_true",
+                             help="Acknowledge matching queued revocation(s) as removed remotely")
+    push_parser.add_argument("--keep", "--keep-revoked", dest="keep_revoked", action="store_true",
+                             help="Acknowledge matching queued revocation(s) while keeping existing remote copy")
+    push_parser.add_argument("--all", action="store_true", help="Apply revocation resolution to all queued items")
     push_parser.set_defaults(func=cmd_push)
+
+    from .opencode import add_parsers as add_opencode_parsers
+    add_opencode_parsers(subparsers)
 
     # install-codex-hooks command
     codex_parser = subparsers.add_parser(
@@ -706,6 +747,7 @@ def main() -> int:
     remember_parser.add_argument("--why", help="Why it matters")
     remember_parser.add_argument("--how", help="How to apply it")
     remember_parser.add_argument("--folder", help="Vault subfolder (default: vault root)")
+    remember_parser.add_argument("--source", action="append", help="Optional derivation source path (repeatable)")
     remember_parser.add_argument("--no-index", action="store_true", help="Skip `qmd update`")
     remember_parser.set_defaults(func=_cmd_remember)
 

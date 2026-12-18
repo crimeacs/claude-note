@@ -406,7 +406,7 @@ class SerializedIntegrationTests(unittest.TestCase):
         @contextmanager
         def harness():
             with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
-                root=Path(directory); sdk=root/'node_modules/@tobilu/qmd/dist/index.js'
+                root=Path(directory).resolve(); sdk=root/'node_modules/@tobilu/qmd/dist/index.js'
                 sdk.parent.mkdir(parents=True)
                 (sdk.parent.parent/'package.json').write_text('{"version":"2.8.3"}')
                 for name in ('index.js','store.js','llm.js'):(sdk.parent/name).write_text('SYNTHETIC NOT EXECUTABLE SDK')
