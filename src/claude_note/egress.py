@@ -6,6 +6,7 @@ A derivation may go only to audiences allowed by every source. Redaction is a
 second boundary, never a substitute for confidentiality authorization.
 """
 
+import codecs
 import fcntl
 import fnmatch
 import hashlib
@@ -33,7 +34,7 @@ NATIVE_JSONL_BYTES = 8 * 1024 * 1024 * 1024
 NATIVE_RECORD_BYTES = 64 * 1024 * 1024
 
 
-def _large_jsonl_restrictions(descriptor, expected_revision=None):
+def _large_jsonl_restrictions(descriptor, expected_revision=None, *, allow_nul_padding=False):
     """Inspect every native record while retaining only restrictive metadata.
 
     Media-heavy sessions can exceed the normal source bound even though each
@@ -70,6 +71,10 @@ def _large_jsonl_restrictions(descriptor, expected_revision=None):
             if len(raw) > NATIVE_RECORD_BYTES:
                 raise EgressDenied('Native source record exceeds policy inspection bound')
             digest.update(raw)
+            if allow_nul_padding and raw.startswith(b'\0'):
+                # Opt-in: skip NUL-padded crashed-append lines while keeping raw bytes
+                # in the revision digest and failing closed on interior NULs.
+                continue
             if b'\0' in raw:
                 raise EgressDenied('Unsupported binary derivation source')
             try:
@@ -170,6 +175,45 @@ def policy():
         return value if isinstance(value, dict) else {}
     except FileNotFoundError:
         return {}
+
+
+_NATIVE_SUFFIXES = {'.jsonl', '.pdf', '.docx', '.zip', '.vscdb', '.sqlite', '.db'}
+
+
+def _opaque_binaries(rules=None):
+    rules = policy() if rules is None else rules
+    return rules.get("opaque_binaries", False) is True
+
+
+def _looks_opaque(descriptor, suffix):
+    """Bytes that can never carry Markdown controls: an unsupported binary format.
+
+    Supported native formats keep their own checks, and anything that opens like
+    frontmatter is always read as text so a NUL byte cannot hide `private: true`.
+    """
+    if suffix in _NATIVE_SUFFIXES:
+        return False
+    sample = os.pread(descriptor, 8192, 0)
+    if not sample or sample.lstrip().startswith(b'---'):
+        return False
+    if b'\0' in sample:
+        return True
+    try:
+        codecs.getincrementaldecoder('utf-8')().decode(sample, final=False)
+    except UnicodeDecodeError:
+        return True
+    return False
+
+
+def _allow_missing(rules=None):
+    rules = policy() if rules is None else rules
+    value = rules.get("allow_missing", [])
+    return value if isinstance(value, list) else []
+
+
+def _allow_nul_padding(rules=None):
+    rules = policy() if rules is None else rules
+    return rules.get("allow_nul_padding", False) is True
 
 
 def _codex_project_source(source, project, *, _classified=False):
@@ -363,7 +407,7 @@ def _check_artifact_audience(allowed, audience):
         raise EgressDenied('Artifact audience does not permit this destination')
 
 
-def _source_restrictions(path, parent, expected_revision=None):
+def _source_restrictions(path, parent, expected_revision=None, *, opaque_binaries=False, allow_nul_padding=False):
     """Read policy metadata from one confined source descriptor.
 
     Converted PDF/Word inputs retain path and recorded-lineage policy; raw
@@ -383,10 +427,13 @@ def _source_restrictions(path, parent, expected_revision=None):
             if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
                 raise EgressDenied('Derivation source must be a regular, singly linked file')
             native_jsonl = suffix == '.jsonl'
-            if before.st_size > (NATIVE_JSONL_BYTES if native_jsonl else limit):
+            # Opt-in: unsupported binaries (images, checkpoints, arrays) carry no
+            # controls to inspect; they neither block nor need a size bound.
+            opaque = opaque_binaries and _looks_opaque(descriptor, suffix)
+            if before.st_size > (NATIVE_JSONL_BYTES if native_jsonl else limit) and not opaque:
                 raise EgressDenied('Derivation source exceeds its inspection bound')
             header = os.read(descriptor, 16)
-            binary = False
+            binary = opaque
             if suffix in {'.vscdb', '.sqlite', '.db'} and header == b'SQLite format 3\0':
                 binary = True  # native importer database, not authored Markdown
             elif suffix == '.zip' and header.startswith(b'PK\x03\x04'):
@@ -424,7 +471,10 @@ def _source_restrictions(path, parent, expected_revision=None):
             unresolved = None
             if native_jsonl:
                 try:
-                    text = _large_jsonl_restrictions(descriptor, expected_revision)
+                    if allow_nul_padding:
+                        text = _large_jsonl_restrictions(descriptor, expected_revision, allow_nul_padding=True)
+                    else:
+                        text = _large_jsonl_restrictions(descriptor, expected_revision)
                 except UnresolvedSourceControls as exc:
                     text, unresolved = '', exc
             elif binary:
@@ -488,20 +538,28 @@ def prepare(text, *, audience, sources, explicit=False, rules=None):
                 parent = _vault(path.absolute().parent)
                 path = resolve_note_path(path.name, parent, allow_protected=True)
                 if not path.exists():
+                    # Opt-in: scratch locations the owner granted explicitly (e.g. an
+                    # agent's temp outputs wiped by a reboot) may be gone; nothing
+                    # else is ever excused, so the default stays fail-closed.
+                    if not explicit and any(fnmatch.fnmatchcase(source, str(pattern))
+                                            for pattern in _allow_missing(rules)):
+                        continue
                     raise EgressDenied("Cannot inspect a missing derivation source")
                 canonical = str(path)
                 if not explicit and audience not in audiences(canonical, rules=rules):
                     raise EgressDenied("Resolved source policy does not permit this audience")
                 recorded, artifact_audiences = _recorded_lineage(path)
                 _check_artifact_audience(artifact_audiences, audience)
-                if path.parent.name in {'claude-ai', 'chatgpt', 'cursor'} and path.parent.parent.name == 'transcripts' and not recorded:
+                if path.parent.name in {'claude-ai', 'chatgpt', 'cursor', 'opencode'} and path.parent.parent.name == 'transcripts' and not recorded:
                     raise EgressDenied('Imported transcript origin is unknown; reimport original source')
                 sources.extend(recorded)
                 if path.is_dir():
                     continue  # repository identity; individual inputs are separate sources
                 # Frontmatter is a source-level restriction, not a property of
                 # the assembled JSON/model prompt. Bound the inspection.
-                source_text = _source_restrictions(path, parent)
+                source_text = _source_restrictions(
+                    path, parent, opaque_binaries=_opaque_binaries(rules),
+                    allow_nul_padding=_allow_nul_padding(rules))
                 _check_artifact_audience(_artifact_audiences(source_text), audience)
                 sources.extend(derivations(source_text))
             except (OSError, ValueError) as exc:

@@ -1016,7 +1016,9 @@ async function main() {
   // The daemon serializes requests. QMD's automatic pools otherwise retain up
   // to eight embed/four ranking contexts; the supported SDK override caps both
   // pools and is local to this Worker, leaving other QMD processes unchanged.
-  const startupDeadline = performance.now() + STARTUP_MS;
+  const customStartupMs = Number(process.env.CLAUDE_NOTE_RECALL_STARTUP_MS);
+  const startupMs = Number.isFinite(customStartupMs) && customStartupMs > STARTUP_MS ? customStartupMs : STARTUP_MS;
+  const startupDeadline = performance.now() + startupMs;
   const worker = new Worker(new URL(import.meta.url), { env: { ...process.env, QMD_EMBED_PARALLELISM: '1' },
     workerData: { kind: 'claude-note-runtime', sdkPath, dbPath, startupDeadline,
     configPath, indexId: process.env.CLAUDE_NOTE_INDEX_ID || 'default' } });

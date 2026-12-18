@@ -623,3 +623,73 @@ class PushHealthTests(unittest.TestCase):
             self.assertFalse(got["push"]["stale"])
             self.assertIn("push: 63 queued revocation(s) need review", got["problems"])
             self.assertFalse(got["ok"])
+
+    def test_remember_notes_can_be_pushed_while_synthesized_notes_still_require_lineage(self):
+        from claude_note import remember
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            vault = root / "vault"
+            vault.mkdir()
+            state_file = root / "push-state.json"
+            heartbeat = root / "push.ok"
+            # Write a real remember note (has assistant stamp, remember block, no derivation_sources)
+            body = ("Always pass synthesis prompts on stdin instead of CLI args because Linux "
+                    "caps a single argument at 128 KiB and fails with E2BIG on long sessions. "
+                    "Verified across multiple production transcripts.")
+            remember.write_note(vault, body, note_type="gotcha", title="Synthesis stdin prompt",
+                                assistant="claude-code")
+            # Write a synthesized note WITHOUT derivation_sources (must still be denied!)
+            (vault / "synthesized-no-lineage.md").write_text(
+                "---\ntitle: Unbound synthesis\ntype: gotcha\nassistant: claude-code\n---\n\n"
+                + ("A synthesized note without derivation_sources must remain denied by egress policy. " * 4)
+            )
+            fake_client = mock.Mock()
+            fake_client.base = "https://staging.example.com"
+            fake_client.org = "org-test"
+            fake_client.put.return_value = (200, {"ok": True})
+            rules = {"rules": [{"source": str(vault) + "/*", "audiences": ["local", "host", "staging"]}]}
+            with mock.patch.object(push, "STATE_FILE", state_file), \
+                    mock.patch.object(push, "HEARTBEAT", heartbeat), \
+                    mock.patch.object(push, "identity", return_value=("alice", "alice@example.com")), \
+                    mock.patch.object(push.egress, "policy", return_value=rules):
+                counts = push.run(vault=vault, client=fake_client)
+            self.assertEqual(counts["pushed"], 1)
+            self.assertEqual(counts["policy_denied"], 1)
+            self.assertIn("Generated note has no bound derivation sources", counts["policy_denied_reasons"])
+
+    def test_resolve_revocations_clears_queue_and_stale_receipt(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            vault = root / "vault"
+            vault.mkdir()
+            note = vault / "lesson.md"
+            note.write_text(
+                "---\ntitle: Lesson\ntype: gotcha\n---\n\n"
+                + ("This is a detailed authored lesson that exceeds the stub character threshold cleanly. " * 4)
+            )
+            state_file = root / "push-state.json"
+            heartbeat = root / "push.ok"
+            fake_client = mock.Mock()
+            fake_client.base = "https://staging.example.com"
+            fake_client.org = "org-test"
+            fake_client.put.return_value = (200, {"ok": True})
+            granted = {"rules": [{"source": str(vault) + "/*", "audiences": ["local", "host", "staging"]}]}
+            revoked = {"default": ["local", "host"]}
+            with mock.patch.object(push, "STATE_FILE", state_file), \
+                    mock.patch.object(push, "HEARTBEAT", heartbeat), \
+                    mock.patch.object(push, "identity", return_value=("alice", "alice@example.com")):
+                with mock.patch.object(push.egress, "policy", return_value=granted):
+                    first = push.run(vault=vault, client=fake_client)
+                self.assertEqual(first["pushed"], 1)
+                with mock.patch.object(push.egress, "policy", return_value=revoked):
+                    second = push.run(vault=vault, client=fake_client)
+                self.assertEqual(second["revocations_pending"], 1)
+                self.assertEqual(len(push.list_revocations()), 1)
+                res = push.resolve_revocations("confirm-removed", ["lesson.md"])
+                self.assertEqual(res["resolved"], 1)
+                self.assertEqual(res["remaining"], 0)
+                # Next push stays clean and does not immediately re-queue the resolved revocation
+                with mock.patch.object(push.egress, "policy", return_value=revoked):
+                    third = push.run(vault=vault, client=fake_client)
+                self.assertEqual(third["revocations_pending"], 0)
+                self.assertTrue(third["clean"])

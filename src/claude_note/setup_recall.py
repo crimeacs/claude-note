@@ -899,11 +899,16 @@ def probe_loop(exe: list[str]) -> list[tuple[str, bool, str]]:
         vault = tmp / "vault"
         vault.mkdir()
         (vault / "doctor-canary.md").write_text(CANARY)
+        probe_cfg = tmp / "config"
+        probe_cfg.mkdir()
+        env = {**os.environ, "XDG_CONFIG_HOME": str(probe_cfg),
+               "CLAUDE_NOTE_RECALL_INDEX": index, "CLAUDE_NOTE_RECALL": "on",
+               "CLAUDE_NOTE_RECALL_ENGINE": "cli", "CLAUDE_NOTE_RECALL_LOG": "0"}
         subprocess.run([q, "--index", index, "collection", "add", str(vault), "--name", "canary",
                         "--mask", "**/*.md"], capture_output=True, text=True, timeout=120,
-                       stdin=subprocess.DEVNULL)
-        env = {**os.environ, "CLAUDE_NOTE_RECALL_INDEX": index, "CLAUDE_NOTE_RECALL": "on",
-               "CLAUDE_NOTE_RECALL_LOG": "0"}
+                       stdin=subprocess.DEVNULL, env=env)
+        subprocess.run([q, "--index", index, "update"], capture_output=True, text=True,
+                       timeout=120, stdin=subprocess.DEVNULL, env=env)
         t0 = time.monotonic()
         ctx = _hook(exe, "recall", {"hook_event_name": "UserPromptSubmit", "prompt":
                     "Why are customers charged twice when a payment request is retried?", "cwd": str(tmp)}, env)

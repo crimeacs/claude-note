@@ -34,6 +34,10 @@ def detect_assistant() -> str:
         return "claude-code"
     if any(k.startswith("CODEX_") for k in os.environ):
         return "codex"
+    if any(k.startswith("ANTIGRAVITY_") for k in os.environ):
+        return "antigravity"
+    if os.environ.get("OPENCODE"):
+        return "opencode"
     return "human"
 
 
@@ -56,7 +60,8 @@ def _yaml_str(value: str) -> str:
 def write_note_result(vault: Path, text: str, *, note_type: str = "gotcha", title: str = "",
                       tags: Optional[list[str]] = None, why: str = "", how: str = "",
                       folder: str = "", assistant: str = "", now: Optional[datetime] = None,
-                      operation_id: str | None = None) -> mutation.MutationResult:
+                      operation_id: str | None = None,
+                      sources: Optional[list[str]] = None) -> mutation.MutationResult:
     """Record a lesson through the common confined, physical-append writer."""
     if note_type not in TYPES:
         raise ValueError(f"type must be one of: {', '.join(TYPES)}")
@@ -85,6 +90,9 @@ def write_note_result(vault: Path, text: str, *, note_type: str = "gotcha", titl
     fm = {'title': title, 'type': note_type, 'created': stamp, 'assistant': assistant}
     if author: fm['author'] = author
     if tags: fm['tags'] = tags
+    clean_sources = [str(s).strip() for s in (sources or []) if str(s).strip()]
+    if clean_sources:
+        fm['derivation_sources'] = clean_sources
     frontmatter = mutation.serialize_frontmatter(fm, plain_keys=('type', 'created', 'assistant', 'author'))
     # The initial lesson also carries an identity, allowing recovery after a
     # note commit followed by a crash before its separate effect receipt.
@@ -166,7 +174,8 @@ def cmd_remember(args) -> int:
         result = write_note_result(
             config.VAULT_ROOT, text, note_type=args.type, title=args.title or "",
             tags=(args.tags.split(",") if args.tags else []), why=args.why or "",
-            how=args.how or "", folder=args.folder or "")
+            how=args.how or "", folder=args.folder or "",
+            sources=getattr(args, "source", None) or [])
     except (ValueError, OSError, mutation.MutationConflict) as exc:
         print(f"claude-note remember: {exc}")
         return 1

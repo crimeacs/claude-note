@@ -293,8 +293,8 @@ def _extract_section_knowledge(
     prompt = egress.prepare(prompt, audience="model", sources=[source_path or filename])
 
     with tempfile.TemporaryDirectory(prefix='claude-note-model-') as work:
-        result = subprocess.run(egress.model_command('claude', prompt, model=model),
-                                capture_output=True, text=True, env=env,
+        result = subprocess.run(egress.model_command('claude', '', model=model)[:-1],
+                                input=prompt, capture_output=True, text=True, env=env,
                                 timeout=timeout, cwd=work)
 
     if result.returncode != 0:
@@ -564,8 +564,8 @@ def _merge_concept_sources(existing_note: Path, new_concept: dict, new_source_ci
             *egress.derivations(existing_content), *new_sources]))
         prompt = egress.prepare(prompt, audience='model', sources=derivation_sources)
         with tempfile.TemporaryDirectory(prefix='claude-note-model-') as work:
-            result = subprocess.run(egress.model_command('claude', prompt, model=model or config.SYNTH_MODEL),
-                                    capture_output=True, text=True, env=egress.model_env(), timeout=60, cwd=work)
+            result = subprocess.run(egress.model_command('claude', '', model=model or config.SYNTH_MODEL)[:-1],
+                                    input=prompt, capture_output=True, text=True, env=egress.model_env(), timeout=60, cwd=work)
         if result.returncode != 0:
             return preserve('merge assessment failed')
         match = re.search(r'\{[\s\S]*\}', result.stdout)
