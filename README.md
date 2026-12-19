@@ -9,12 +9,12 @@ A local, multi-assistant memory loop for **Claude Code**, **Codex**, **Google An
 [![Release](https://img.shields.io/github/v/release/crimeacs/claude-note?color=2ea44f&label=release)](https://github.com/crimeacs/claude-note/releases/latest)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776ab)](pyproject.toml)
 [![Zero Dependencies](https://img.shields.io/badge/runtime%20deps-stdlib%20only-0969da)](pyproject.toml)
-[![LongMemEval-S 500q](https://img.shields.io/badge/LongMemEval--S%20500q-96.8%25%20R%405%20%7C%2085.4%25%20E2E-2ea44f)](docs/benchmarks.md)
+[![LongMemEval-S 500q](https://img.shields.io/badge/LongMemEval--S%20500q-96.8%25%20R%405%20%7C%2094.8%25%20E2E-2ea44f)](docs/benchmarks.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 [Quick Install](#quick-install) · [How It Works](#how-the-memory-loop-works) · [Supported Assistants](#supported-assistants) · [Free Bonus: Meeting Recorder](#free-bonus-mac-meeting-recorder-personal-assistant) · [Benchmarks](docs/benchmarks.md) · [Docs](#documentation)
 
-**Verified full-split benchmarks (100% local, $0 memory API cost):** **96.8% R@5 / 97.6% R@8** & **85.4% E2E** on full 500/500 LongMemEval-S · **0.7052 NDCG@10** on full BEIR SciFact (beating OpenAI `text-embedding-3-small`) · **97–100% R@5** on 262K-token Conflict Resolution · [Full honest report & cloud comparison →](docs/benchmarks.md)
+**Verified full-split benchmarks (local Markdown + 100% local QMD retrieval, $0 memory SaaS):** **94.8% E2E (474/500)** with `claude-note dream` + Sonnet (**beats Honcho 92.6%**) · **96.8% R@5 / 97.6% R@8** local retrieval · **0.7052 NDCG@10** on BEIR SciFact (beats OpenAI `text-embedding-3-small`) · **97–100% R@5** on 262K Conflict Resolution · [Full honest report & comparison →](docs/benchmarks.md)
 
 </div>
 
@@ -211,18 +211,19 @@ claude-note eval report --json    # machine-readable report for agents
 
 See [docs/evals.md](docs/evals.md) and the opt-in [captured-experience learning loop study](experiments/learning_curve/README.md) ([public study results](docs/learning-loop-public-study-2026-10-30.md)).
 
-### Public Memory & Retrieval Benchmarks (`v2.5.0`, 100% Local Retrieval, $0 API Cost)
+### Public Memory & Retrieval Benchmarks (`v2.6.0`, Local Markdown + Local QMD Retrieval, $0 Memory SaaS)
 
-Measured locally with `claude-note v2.5.0` + QMD `2.8.3` in isolated temporary vaults (zero cloud retrieval APIs). Full methodology, ablations, and failure analysis: **[docs/benchmarks.md](docs/benchmarks.md)**.
+Measured with `claude-note v2.6.0` + QMD `2.8.3` in isolated temporary vaults (100% local storage, embeddings, and retrieval; optional `claude-note dream --llm` synthesis runs on your existing Claude subscription via `claude -p`). Full methodology, ablations, and failure analysis: **[docs/benchmarks.md](docs/benchmarks.md)**.
 
 **Full Official Splits (zero sampling):**
-| Benchmark | Official Split | Metric | `claude-note v2.5.0` | Reference Baselines |
+| Benchmark | Official Split | Metric | `claude-note v2.6.0` | Reference Baselines |
 |---|---|---|---:|---|
-| **LongMemEval-S** | Full 500q (23,854 sessions, Hybrid + 2-hop + Rerank) | **R@5** / **R@8** / **MRR** | **96.8%** / **97.6%** / **0.929** | MemPalace `96.6%` R@5 · Lexical BM25 ceiling `91.4%` |
-| **LongMemEval-S** | Full 500q E2E QA (Haiku + Sonnet official rubric) | **E2E Accuracy** | **85.4%** *(427/500)* | `assistant` **100%** · `user` **95.7%** · `update` **94.9%** · `temporal` **86.5%** |
-| **BEIR `SciFact`** | Full test (300q, 5,183 docs) | **NDCG@10** / R@10 | **0.7052** / **81.5%** | BM25 `0.665` · Contriever `0.677` · OpenAI-3-small `0.678` |
-| **BEIR `NFCorpus`** | Full test (323q, 3,633 docs) | **NDCG@10** / MRR@10 | **0.3210** / **0.5784** | BM25 `0.325` · Contriever `0.328` |
-| **MemoryAgentBench** | Full Conflict (`6K–262K`, 400q) | **R@5** / **R@1** | **97–100%** / **86–94%** | Long-context LLMs degrade sharply past 32K |
+| **LongMemEval-S (Dream + Hybrid)** | Full 500q (`claude-note dream` + QMD top-8 → Sonnet) | **E2E Accuracy** | **94.8%** *(474/500)* | **Beats Honcho Gemini 3 Pro (`92.6%`)** & Honcho Haiku (`90.4%`) · Mastra GPT-5-mini `94.9%` |
+| **LongMemEval-S (Dream + Hybrid)** | Full 500q (`claude-note dream` + QMD top-8 → Haiku) | **E2E Accuracy** | **88.2%** *(441/500)* | Beats Mastra GPT-4o `84.2%` · Zep `71.2%` · Full-Ctx GPT-4o `60.2%` (`+2.8` pts over no-dream `85.4%`) |
+| **LongMemEval-S (Retrieval Only)** | Full 500q (23,854 sessions, 100% local QMD, 0 LLM calls) | **R@5** / **R@8** / **MRR** | **96.8%** / **97.6%** / **0.929** | MemPalace `96.6%` R@5 · Lexical BM25 ceiling `91.4%` |
+| **BEIR `SciFact`** | Full test (300q, 5,183 docs, 100% local) | **NDCG@10** / R@10 | **0.7052** / **81.5%** | BM25 `0.665` · Contriever `0.677` · OpenAI-3-small `0.678` |
+| **BEIR `NFCorpus`** | Full test (323q, 3,633 docs, 100% local) | **NDCG@10** / MRR@10 | **0.3210** / **0.5784** | BM25 `0.325` · Contriever `0.328` |
+| **MemoryAgentBench** | Full Conflict (`6K–262K`, 400q, 100% local) | **R@5** / **R@1** | **97–100%** / **86–94%** | Long-context LLMs degrade sharply past 32K |
 | **MemoryAgentBench** | Full Retrieval (`197K` / `421K` multi-hop, 200q) | **R@5** / R@10 | **95% / 83%** · **98% / 85%** | +10 to +21 pts from 2-hop entity bridging |
 | **BEAM-100K** | Full 400q (20 × 100K-tok convs, rolling `_timeline.md`) | **E2E QA** *(strict binary)* | **49.8%** *(85% pref · 82.5% instr/abst · 70% update)* | Full 10-ability breakdown in [docs/benchmarks.md](docs/benchmarks.md) |
 | **PrecisionMemBench** | Full `single-turn` (77q, AMB `retrieval` mode) | **Mean Recall** / Passes | **0.98** / `28/77` | Verified via [AMB PR #124](https://github.com/hindsightai/agent-memory-benchmark/pull/124) |
@@ -231,7 +232,7 @@ Measured locally with `claude-note v2.5.0` + QMD `2.8.3` in isolated temporary v
 - **HotpotQA Multi-Hop (100 hard QA, 984-doc pool):** **93.0% Both@10**, **91.0% E2E QA**.
 - **LoCoMo (100q, 25/cat):** **96.0% single-hop E2E**, **81.8%** dataset-weighted E2E.
 
-**Where we win vs. cloud memory APIs:** On full 500/500 LongMemEval-S, `claude-note` beats MemPalace (`96.6%` R@5) on local retrieval (**96.8% R@5 / 97.6% R@8**) and beats Full-Context GPT-4o (`60.2%`), Zep (`71.2%`), and Mastra Observational Memory GPT-4o (`84.2%`) on E2E QA (**85.4%** on Haiku, including **100%** `single-session-assistant`, **95.7%** `single-session-user`, **94.9%** `knowledge-update`) at **$0 memory API cost**. Cloud dreaming systems (e.g., Honcho at `90.4%` Haiku) still lead on raw-transcript multi-session counting (`72.9%`) and implicit preference (`60.0%`) where background LLM profile synthesis helps — full breakdown in **[docs/benchmarks.md](docs/benchmarks.md)**.
+**Where we win vs. cloud memory APIs:** With `claude-note dream` (`v2.6.0`), `claude-note` reaches **94.8% (474/500)** on full official LongMemEval-S — beating Honcho Gemini 3 Pro (`92.6%`), Honcho Haiku (`90.4%`), Mastra GPT-4o (`84.2%`), Zep (`71.2%`), and Full-Context GPT-4o (`60.2%`) — while keeping 100% local Markdown ownership, 100% local QMD retrieval (**96.8% R@5 / 97.6% R@8**), and **$0 memory SaaS cost** (synthesis uses your existing Claude subscription via `claude -p`). Full breakdown in **[docs/benchmarks.md](docs/benchmarks.md)**.
 
 ---
 

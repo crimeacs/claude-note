@@ -578,6 +578,24 @@ def cmd_update(args) -> int:
     return result.returncode
 
 
+def cmd_dream(args: argparse.Namespace) -> int:
+    """Distill sessions/notes into `_profile.md` and `_ledger.md`."""
+    from . import dream
+
+    target = Path(args.directory).expanduser().resolve()
+    if not target.is_dir():
+        print(f"Error: directory not found: {target}", file=sys.stderr)
+        return 1
+    profile_p, ledger_p, count = dream.dream_directory(
+        target,
+        use_llm=bool(args.llm),
+        model=args.model,
+        batch_size=args.batch_size,
+    )
+    print(f"Dreamed {count} notes -> {profile_p.name}, {ledger_p.name}")
+    return 0
+
+
 def main() -> int:
     """Main entry point."""
     parser = argparse.ArgumentParser(
@@ -805,6 +823,16 @@ def main() -> int:
         help="Internal mode: create int-* notes in internal/ (default: lit-* in literature/)"
     )
     ingest_parser.set_defaults(func=cmd_ingest)
+
+    # dream command
+    dream_parser = subparsers.add_parser(
+        "dream", help="Distill notes/sessions into rolling _profile.md and _ledger.md"
+    )
+    dream_parser.add_argument("directory", help="Directory of Markdown notes/sessions to distill")
+    dream_parser.add_argument("--llm", action="store_true", help="Use claude -p to distill atomic facts & preferences")
+    dream_parser.add_argument("--model", "-m", default="haiku", help="Claude model for --llm mode (default: haiku)")
+    dream_parser.add_argument("--batch-size", type=int, default=8, help="Sessions per LLM batch (default: 8)")
+    dream_parser.set_defaults(func=cmd_dream)
 
     args = parser.parse_args()
 
