@@ -13,7 +13,7 @@ Measured on **2026-12-18–19** against `claude-note v2.4.0–v2.6.0` on macOS A
 
 | Benchmark | Official Split & Corpus | Mode | N | Primary Metric | Secondary Metrics | Latency (p50) |
 |---|---|---|---:|---|---|---:|
-| **LongMemEval-S Dream + Hybrid (Sonnet)** *(v2.6.0)* | Full 500q (`claude-note dream` `_profile`/`_ledger` + top-8 chronological → Sonnet + Sonnet official rubric) | Dream + Hybrid + Rerank | 500 | **94.8% E2E** *(474/500)* | `update` **98.7%** · `user` **98.6%** · `assistant` **98.2%** · `temporal` **96.2%** · `multi` **91.0%** · `pref` **80.0%** | 1,083 ms |
+| **LongMemEval-S Dream + Hybrid (Sonnet)** *(v2.6.1)* | Full 500q (`claude-note dream` + `dream_expand_sessions` top-12 → Sonnet + Sonnet official rubric) | Dream + Hybrid + Rerank | 500 | **95.2% E2E** *(476/500)* | `update` **100.0%** · `user` **98.6%** · `assistant` **96.4%** · `temporal` **96.2%** · `multi` **94.0%** · `pref` **73.3%** | 1,083 ms |
 | **LongMemEval-S Dream + Hybrid (Haiku)** *(v2.6.0)* | Full 500q (`claude-note dream` `_profile`/`_ledger` + top-8 chronological → Haiku + Sonnet official rubric) | Dream + Hybrid + Rerank | 500 | **88.2% E2E** *(441/500)* | `assistant` **100.0%** · `user` **95.7%** · `update` **92.3%** · `temporal` **89.5%** · `multi` **79.7%** · `pref` **70.0%** | 1,083 ms |
 | **LongMemEval-S** *(v2.5.0)* | Full 500q (23,854 sessions, per-question collections, 0 LLM calls) | Hybrid + 2-hop + Rerank | 500 | **96.8% R@5** · **97.6% R@8** | R@1 `89.6%` · R@4 `96.4%` · All@8 `88.4%` · MRR `0.9285` | 1,083 ms |
 | **LongMemEval-S E2E (No Dream)** *(v2.5.0)* | Full 500q (top-8 chronological sessions → Haiku + Sonnet official rubric) | Hybrid + 2-hop + Rerank | 500 | **85.4% E2E** *(427/500)* | `assistant` **100.0%** · `user` **95.7%** · `update` **94.9%** · `temporal` **86.5%** · `multi` `72.9%` · `pref` `60.0%` | 1,083 ms |
@@ -54,8 +54,8 @@ Measured on **2026-12-18–19** against `claude-note v2.4.0–v2.6.0` on macOS A
 
 | System | Infrastructure & Memory Cost | LongMemEval-S Retrieval (500q) | LongMemEval-S E2E (500q) | Coding-Agent Hooks & Sentinel |
 |---|---|---:|---:|---|
+| **`claude-note v2.6.1` (Dream + Sonnet)** | **Local Markdown + local QMD ($0 memory SaaS)** | **96.8% R@5 · 97.6% R@8** | **95.2%** *(476/500)* | **Claude Code, Codex, Antigravity, OpenCode** |
 | **Mastra OM (GPT-5-mini)** | Paid cloud LLM observational memory | — | 94.9% | — |
-| **`claude-note v2.6.0` (Dream + Sonnet)** | **Local Markdown + local QMD ($0 memory SaaS)** | **96.8% R@5 · 97.6% R@8** | **94.8%** *(474/500)* | **Claude Code, Codex, Antigravity, OpenCode** |
 | **Honcho (Gemini 3 Pro)** | Paid cloud API + background LLM dreaming | Not published | 92.6% | Chat memory API only |
 | **Honcho (Haiku)** | Paid cloud API + background LLM dreaming | Not published | 90.4% | Chat memory API only |
 | **`claude-note v2.6.0` (Dream + Haiku)** | **Local Markdown + local QMD ($0 memory SaaS)** | **96.8% R@5 · 97.6% R@8** | **88.2%** *(441/500)* | **Claude Code, Codex, Antigravity, OpenCode** |

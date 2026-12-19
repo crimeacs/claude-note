@@ -81,6 +81,15 @@ class DreamTests(unittest.TestCase):
         self.assertIn("Bought 1 road bike", ctx)
         self.assertIn("Verbatim session text here.", ctx)
 
+    def test_dream_expand_sessions_pulls_missing_matching_sessions(self) -> None:
+        sums = [
+            dream.DreamSummary("s1", "2026-01-10", ["Owns a Fender electric guitar"], []),
+            dream.DreamSummary("s2", "2026-02-01", ["Owns a Yamaha acoustic guitar"], []),
+            dream.DreamSummary("s3", "2026-02-15", ["Visited Paris museum"], []),
+        ]
+        extra = dream.dream_expand_sessions("How many guitars do I own?", sums, already_selected=["s1"], max_extra=2)
+        self.assertEqual(extra, ["s2"])
+
 
 if __name__ == "__main__":
     unittest.main()
