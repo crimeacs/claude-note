@@ -313,8 +313,10 @@ def report() -> dict:
         "author": provenance.author_email(),
         "synth_mode": (os.environ.get("CLAUDE_NOTE_MODE", (cfg.get("synthesis") or {}).get("mode", "route"))
                        if vault_root else None),
+        "synth_backend": (os.environ.get("CLAUDE_NOTE_BACKEND", (cfg.get("synthesis") or {}).get("backend", "auto"))
+                          if vault_root else None),
         "installed_from": installed_from,
-        "binaries": {name: _which(name) for name in ("claude-note", "uv", "claude", "qmd", "foresyn")},
+        "binaries": {name: _which(name) for name in ("claude-note", "uv", "claude", "codex", "gemini", "qmd", "foresyn")},
         "worker": {"agent_installed": worker_plist.exists(), "loaded": _launchd_loaded(WORKER_LABEL)},
         "push": push,
         "import_sweep": sweep,
@@ -353,9 +355,16 @@ def report() -> dict:
     problems.extend(f"push: {p}" for p in push["problems"])
     if not any(out["hooks"].values()) and (sweep["last_ok"] is None or sweep["stale"]):
         problems.append("capture not configured: install assistant hooks or run a clean import sweep")
-    if not out["binaries"]["claude"] and out["synth_mode"] not in (None, "log"):
-        problems.append("claude CLI not found: sessions are logged but not synthesized")
-    if out["binaries"]["claude"] and out["synth_mode"] == "log":
+    has_synth_backend = bool(
+        out["binaries"]["claude"]
+        or out["binaries"]["codex"]
+        or out["binaries"]["gemini"]
+        or os.environ.get("GEMINI_API_KEY")
+    )
+    if not has_synth_backend and out["synth_mode"] not in (None, "log"):
+        problems.append("no synthesis backend found (install claude, codex, or set GEMINI_API_KEY): "
+                        "sessions are logged but not synthesized")
+    if has_synth_backend and out["synth_mode"] == "log":
         mode_source = "CLAUDE_NOTE_MODE" if "CLAUDE_NOTE_MODE" in os.environ else str(config_path)
         problems.append(f"synthesis is off (mode = \"log\" from {mode_source}): sessions are logged "
                         "but never become notes; set mode = \"route\"")

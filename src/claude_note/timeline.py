@@ -79,9 +79,10 @@ def deterministic_timeline(episodes: list[Episode], *, title: str = "Project Tim
 
 
 def _default_llm_consolidate(prior_summary: str, batch_label: str, batch_text: str, *,
-                             model: str = "haiku", timeout: float = 120.0) -> str:
-    """Incrementally update a rolling timeline/summary using the isolated Claude CLI."""
-    claude = shutil.which("claude") or os.path.expanduser("~/.local/bin/claude")
+                             model: str = "haiku", backend: Optional[str] = None,
+                             timeout: float = 120.0) -> str:
+    """Incrementally update a rolling timeline/summary using the configured synthesis backend."""
+    from . import llm_backend
     prompt = (
         "You are maintaining a concise, high-signal rolling memory note (`_timeline.md`) for an ongoing project/conversation.\n"
         "Update the existing memory note with the NEW EPISODE BATCH below.\n"
@@ -96,16 +97,7 @@ def _default_llm_consolidate(prior_summary: str, batch_label: str, batch_text: s
         f"=== EXISTING TIMELINE & SUMMARY ===\n{prior_summary or '(empty — first batch)'}\n=== END EXISTING ===\n\n"
         f"=== NEW EPISODE BATCH ({batch_label}) ===\n{batch_text[:180000]}\n=== END NEW BATCH ===\n"
     )
-    cmd = [
-        claude, "-p", "--model", model,
-        "--no-session-persistence", "--tools", "", "--setting-sources", "",
-        "--settings", '{"disableAllHooks":true,"autoMemoryEnabled":false}',
-    ]
-    res = subprocess.run(cmd, input=prompt, capture_output=True, text=True,
-                         env=egress.model_env(), timeout=timeout)
-    if res.returncode != 0:
-        raise RuntimeError(f"timeline consolidation failed ({res.returncode}): {res.stderr[:200]}")
-    return res.stdout.strip()
+    return llm_backend.run_prompt(prompt, model=model, backend=backend, timeout=timeout)
 
 
 def build_rolling_timeline(
@@ -114,6 +106,7 @@ def build_rolling_timeline(
     title: str = "Project Timeline & Summary",
     use_llm: bool = False,
     model: str = "haiku",
+    backend: Optional[str] = None,
     batch_chars: int = 45000,
     consolidator: Optional[Callable[[str, str, str], str]] = None,
 ) -> str:
@@ -127,7 +120,7 @@ def build_rolling_timeline(
     if not use_llm and consolidator is None:
         return deterministic_timeline(episodes, title=title)
 
-    fn = consolidator or (lambda prev, lbl, txt: _default_llm_consolidate(prev, lbl, txt, model=model))
+    fn = consolidator or (lambda prev, lbl, txt: _default_llm_consolidate(prev, lbl, txt, model=model, backend=backend))
     # Group episodes into bounded batches in chronological order
     batches: list[tuple[str, str]] = []
     cur_parts: list[str] = []
@@ -179,7 +172,7 @@ def find_timeline_notes(collections: list[str], index: str = "") -> list[Path]:
 
 
 def build_for_directory(directory: Path, *, title: str = "", use_llm: bool = False,
-                        model: str = "haiku") -> Path:
+                        model: str = "haiku", backend: Optional[str] = None) -> Path:
     """Build or update `<directory>/_timeline.md` from all Markdown notes in `<directory>`."""
     directory = Path(directory).expanduser().resolve()
     if not directory.is_dir():
@@ -194,7 +187,7 @@ def build_for_directory(directory: Path, *, title: str = "", use_llm: bool = Fal
     if not episodes:
         raise ValueError(f"No Markdown notes found in {directory}")
     md = build_rolling_timeline(episodes, title=title or f"{directory.name} Timeline & Summary",
-                                use_llm=use_llm, model=model)
+                                use_llm=use_llm, model=model, backend=backend)
     target = directory / TIMELINE_FILENAME
     target.write_text(md, encoding="utf-8")
     return target
@@ -204,14 +197,22 @@ def add_parser(subparsers) -> None:
     p = subparsers.add_parser("timeline", help="Build/update rolling _timeline.md summary for a folder")
     p.add_argument("directory", help="Folder of Markdown notes to summarize chronologically")
     p.add_argument("--title", default="", help="Title for _timeline.md")
-    p.add_argument("--llm", action="store_true", help="Use Claude CLI rolling consolidation (default: deterministic)")
-    p.add_argument("--model", default="haiku", help="Claude CLI model for --llm (default: haiku)")
+    p.add_argument("--llm", action="store_true", help="Use configured LLM backend for rolling consolidation (default: deterministic)")
+    p.add_argument("--model", default="haiku", help="Model for --llm (default: haiku; auto-mapped on Codex/Gemini)")
+    p.add_argument("--backend", choices=["auto", "claude", "codex", "gemini", "antigravity"], default=None,
+                   help="LLM backend for --llm (default: auto / config.toml [synthesis].backend)")
     p.set_defaults(func=cmd_timeline)
 
 
 def cmd_timeline(args) -> int:
     try:
-        out = build_for_directory(Path(args.directory), title=args.title, use_llm=args.llm, model=args.model)
+        out = build_for_directory(
+            Path(args.directory),
+            title=args.title,
+            use_llm=args.llm,
+            model=args.model,
+            backend=getattr(args, "backend", None),
+        )
         print(f"Wrote {out}")
         return 0
     except (OSError, ValueError, RuntimeError) as exc:

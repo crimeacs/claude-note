@@ -77,16 +77,21 @@ def filter_questions_with_llm(questions: list, *, sources=None) -> list:
         prompt = QUALITY_FILTER_PROMPT.format(question=question)
 
         try:
+            from . import llm_backend
             prompt = egress.prepare(prompt, audience='model', sources=sources or [])
+            resolved_backend = llm_backend.resolve_backend(getattr(config, "SYNTH_BACKEND", "auto"))
             with tempfile.TemporaryDirectory(prefix='claude-note-model-') as work:
-                result = subprocess.run(egress.model_command('claude', prompt, model=model),
-                                        capture_output=True, text=True, env=env, timeout=30, cwd=work)
-
-            if result.returncode != 0:
-                # CLI failed, skip this question
-                continue
-
-            result_text = result.stdout.strip()
+                if resolved_backend == "claude":
+                    result = subprocess.run(egress.model_command('claude', prompt, model=model),
+                                            capture_output=True, text=True, env=env, timeout=30, cwd=work)
+                    if result.returncode != 0:
+                        # CLI failed, skip this question
+                        continue
+                    result_text = result.stdout.strip()
+                else:
+                    result_text = llm_backend.run_prompt(
+                        prompt, model=model, backend=resolved_backend, timeout=30, cwd=work, env=env
+                    ).strip()
 
             # Parse the JSON response
             try:

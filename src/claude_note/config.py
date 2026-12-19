@@ -219,6 +219,14 @@ INBOX_PATH = VAULT_ROOT / _get_config_value("inbox_file", default="claude-note-i
 INDEX_PATH = STATE_DIR / "vault_index.json"
 INDEX_REFRESH_INTERVAL = int(_get_config_value("index_refresh_interval", default=300))
 
+# Synthesis backend:
+#   "auto"        - Auto-detect installed CLI/API (claude -> codex -> gemini/antigravity)
+#   "claude"      - Claude Code CLI (`claude -p`)
+#   "codex"       - OpenAI Codex CLI (`codex exec`)
+#   "gemini"      - Gemini / Antigravity (`GEMINI_API_KEY` REST API or `gemini` CLI)
+#   "antigravity" - Alias for "gemini"
+SYNTH_BACKEND = _get_config_value("backend", section="synthesis", default="auto")
+
 # Synthesis model
 SYNTH_MODEL = _get_config_value("model", section="synthesis", default="claude-sonnet-4-5-20250929")
 SYNTH_MAX_TOKENS = int(_get_config_value("max_tokens", section="synthesis", default=4096))
@@ -274,6 +282,7 @@ def get_config_summary() -> dict:
         "vault_root": str(VAULT_ROOT),
         "config_file": str(_get_config_path()),
         "synth_mode": SYNTH_MODE,
+        "synth_backend": SYNTH_BACKEND,
         "synth_model": SYNTH_MODEL,
         "open_questions_file": str(OPEN_QUESTIONS_FILE),
         "qmd_enabled": QMD_SYNTH_ENABLED,

@@ -131,22 +131,14 @@ def distill_deterministic(session: DreamSession, max_facts: int = 8) -> DreamSum
     )
 
 
-def _default_claude_caller(prompt: str, model: str = "haiku", timeout: float = 120.0) -> str:
-    claude = shutil.which("claude") or str(Path.home() / ".local" / "bin" / "claude")
-    env = egress.model_env() if hasattr(egress, "model_env") else dict(os.environ)
-    env["CLAUDE_CODE_HOOKS_ENABLED"] = "false"
-    env["CLAUDE_NOTE_RECALL"] = "off"
-    cmd = [
-        claude, "-p", "--model", model,
-        "--no-session-persistence",
-        "--tools", "",
-        "--setting-sources", "",
-        "--settings", '{"disableAllHooks":true,"autoMemoryEnabled":false}',
-    ]
-    res = subprocess.run(cmd, input=prompt, capture_output=True, text=True, env=env, timeout=timeout)
-    if res.returncode != 0 or not res.stdout.strip():
-        raise RuntimeError(f"claude -p ({model}) failed (rc={res.returncode}): {res.stderr[:200] or res.stdout[:200]}")
-    return res.stdout.strip()
+def _default_claude_caller(
+    prompt: str,
+    model: str = "haiku",
+    timeout: float = 120.0,
+    backend: Optional[str] = None,
+) -> str:
+    from . import llm_backend
+    return llm_backend.run_prompt(prompt, model=model, backend=backend, timeout=timeout)
 
 
 def build_batch_distill_prompt(sessions: list[DreamSession], max_chars_per_session: int = 3200) -> str:
@@ -187,11 +179,12 @@ def distill_sessions_llm(
     cache: dict[str, dict] | None = None,
     batch_size: int = 8,
     model: str = "haiku",
+    backend: Optional[str] = None,
     caller: Optional[Callable[[str, str], str]] = None,
 ) -> list[DreamSummary]:
     """Distill sessions in batches with SHA-256 caching; falls back cleanly to deterministic on parse failure."""
     cache = cache if cache is not None else {}
-    call_fn = caller or (lambda p, m: _default_claude_caller(p, model=m))
+    call_fn = caller or (lambda p, m: _default_claude_caller(p, model=m, backend=backend))
 
     missing = [s for s in sessions if s.sha256 not in cache]
     for i in range(0, len(missing), max(1, batch_size)):
@@ -277,6 +270,7 @@ def dream_directory(
     *,
     use_llm: bool = False,
     model: str = "haiku",
+    backend: Optional[str] = None,
     batch_size: int = 8,
     caller: Optional[Callable[[str, str], str]] = None,
 ) -> tuple[Path, Path, int]:
@@ -292,7 +286,7 @@ def dream_directory(
 
     if use_llm:
         summaries = distill_sessions_llm(
-            sessions, cache=cache, batch_size=batch_size, model=model, caller=caller
+            sessions, cache=cache, batch_size=batch_size, model=model, backend=backend, caller=caller
         )
         cache_path.write_text(json.dumps(cache, indent=1), encoding="utf-8")
     else:
