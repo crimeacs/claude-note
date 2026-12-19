@@ -192,6 +192,18 @@ def _run_gemini(prompt: str, *, model: Optional[str], timeout: float, env: dict[
     raise RuntimeError("Gemini/Antigravity backend requested, but neither GEMINI_API_KEY nor `gemini` CLI is available.")
 
 
+def available_backends(env: Optional[dict[str, str]] = None) -> list[str]:
+    """Return all installed/configured backends in auto-detection priority order."""
+    found: list[str] = []
+    if _which("claude"):
+        found.append("claude")
+    if _which("codex"):
+        found.append("codex")
+    if _gemini_api_key(env) or _which("gemini"):
+        found.append("gemini")
+    return found
+
+
 def run_prompt(
     prompt: str,
     *,
@@ -199,15 +211,49 @@ def run_prompt(
     model: Optional[str] = None,
     timeout: float = 180.0,
     env: Optional[dict[str, str]] = None,
+    cwd: Optional[str] = None,
 ) -> str:
-    """Execute a non-interactive text synthesis prompt on the selected/auto-detected backend."""
+    """Execute a non-interactive text synthesis prompt on the selected/auto-detected backend.
+
+    When `backend` is `"auto"` (or omitted and `CLAUDE_NOTE_BACKEND` is `"auto"`),
+    automatically fails over to the next installed/configured backend if the
+    primary backend raises an error (e.g., quota/rate limit or transient failure).
+    """
     run_env = dict(env) if env is not None else egress.model_env()
     run_env["CLAUDE_CODE_HOOKS_ENABLED"] = "false"
     run_env["CLAUDE_NOTE_RECALL"] = "off"
-    resolved = resolve_backend(backend, env=run_env)
-    with tempfile.TemporaryDirectory(prefix=f"claude-note-{resolved}-") as tmp_dir:
-        if resolved == "claude":
-            return _run_claude(prompt, model=model, timeout=timeout, env=run_env, cwd=tmp_dir)
-        if resolved == "codex":
-            return _run_codex(prompt, model=model, timeout=timeout, env=run_env, cwd=tmp_dir)
-        return _run_gemini(prompt, model=model, timeout=timeout, env=run_env, cwd=tmp_dir)
+
+    raw = (backend or run_env.get("CLAUDE_NOTE_BACKEND") or os.environ.get("CLAUDE_NOTE_BACKEND") or "auto").strip().lower()
+    if raw == "auto":
+        candidates = available_backends(run_env) or [resolve_backend("auto", env=run_env)]
+    else:
+        candidates = [resolve_backend(raw, env=run_env)]
+
+    errors: list[str] = []
+    for candidate in candidates:
+        try:
+            if cwd is not None:
+                return _dispatch(candidate, prompt, model=model, timeout=timeout, env=run_env, cwd=cwd)
+            with tempfile.TemporaryDirectory(prefix=f"claude-note-{candidate}-") as tmp_dir:
+                return _dispatch(candidate, prompt, model=model, timeout=timeout, env=run_env, cwd=tmp_dir)
+        except Exception as exc:
+            errors.append(f"{candidate}: {exc}")
+            if len(candidates) == 1:
+                raise
+    raise RuntimeError("All synthesis backends failed (" + "; ".join(errors) + ")")
+
+
+def _dispatch(
+    candidate: str,
+    prompt: str,
+    *,
+    model: Optional[str],
+    timeout: float,
+    env: dict[str, str],
+    cwd: str,
+) -> str:
+    if candidate == "claude":
+        return _run_claude(prompt, model=model, timeout=timeout, env=env, cwd=cwd)
+    if candidate == "codex":
+        return _run_codex(prompt, model=model, timeout=timeout, env=env, cwd=cwd)
+    return _run_gemini(prompt, model=model, timeout=timeout, env=env, cwd=cwd)
