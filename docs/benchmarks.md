@@ -1,6 +1,6 @@
-# Public Memory & Retrieval Benchmarks (`claude-note v2.5.0`)
+# Public Memory & Retrieval Benchmarks (`claude-note v2.6.0`)
 
-Measured on **2026-12-18** against `claude-note v2.4.0–v2.5.0` running 100% locally on macOS Apple Silicon with QMD `2.8.3` (`recall_server.mjs`, local GGUF embeddings `embeddinggemma-300M-Q8_0` + local Qwen3 reranker, zero cloud retrieval APIs, zero external vector databases). Every benchmark ran in an isolated temporary vault with no access to personal notes.
+Measured on **2026-12-18–19** against `claude-note v2.4.0–v2.6.0` on macOS Apple Silicon with QMD `2.8.3` (`recall_server.mjs`, local GGUF embeddings `embeddinggemma-300M-Q8_0` + local Qwen3 reranker, 100% local storage & retrieval, $0 memory SaaS). Optional `claude-note dream --llm` synthesis runs via `claude -p` on your existing Claude subscription. Every benchmark ran in an isolated temporary vault with zero cross-question leakage and no access to personal notes.
 
 > **Methodology & Integrity Rules**
 > - **Full official splits** (zero sampling) and **stratified samples** (fixed `seed=42`, equal questions per category) are reported in **separate tables** with exact denominators (`N`).
@@ -13,8 +13,10 @@ Measured on **2026-12-18** against `claude-note v2.4.0–v2.5.0` running 100% lo
 
 | Benchmark | Official Split & Corpus | Mode | N | Primary Metric | Secondary Metrics | Latency (p50) |
 |---|---|---|---:|---|---|---:|
-| **LongMemEval-S** *(v2.5.0)* | Full 500q (23,854 sessions, per-question collections) | Hybrid + 2-hop + Rerank | 500 | **96.8% R@5** · **97.6% R@8** | R@1 `89.6%` · R@4 `96.4%` · All@8 `88.4%` · MRR `0.9285` | 1,083 ms |
-| **LongMemEval-S E2E** *(v2.5.0)* | Full 500q (top-8 chronological sessions → Haiku + Sonnet official rubric) | Hybrid + 2-hop + Rerank | 500 | **85.4% E2E** *(427/500)* | `assistant` **100.0%** · `user` **95.7%** · `update` **94.9%** · `temporal` **86.5%** · `multi` `72.9%` · `pref` `60.0%` | 1,083 ms |
+| **LongMemEval-S Dream + Hybrid (Sonnet)** *(v2.6.0)* | Full 500q (`claude-note dream` `_profile`/`_ledger` + top-8 chronological → Sonnet + Sonnet official rubric) | Dream + Hybrid + Rerank | 500 | **94.8% E2E** *(474/500)* | `update` **98.7%** · `user` **98.6%** · `assistant` **98.2%** · `temporal` **96.2%** · `multi` **91.0%** · `pref` **80.0%** | 1,083 ms |
+| **LongMemEval-S Dream + Hybrid (Haiku)** *(v2.6.0)* | Full 500q (`claude-note dream` `_profile`/`_ledger` + top-8 chronological → Haiku + Sonnet official rubric) | Dream + Hybrid + Rerank | 500 | **88.2% E2E** *(441/500)* | `assistant` **100.0%** · `user` **95.7%** · `update` **92.3%** · `temporal` **89.5%** · `multi` **79.7%** · `pref` **70.0%** | 1,083 ms |
+| **LongMemEval-S** *(v2.5.0)* | Full 500q (23,854 sessions, per-question collections, 0 LLM calls) | Hybrid + 2-hop + Rerank | 500 | **96.8% R@5** · **97.6% R@8** | R@1 `89.6%` · R@4 `96.4%` · All@8 `88.4%` · MRR `0.9285` | 1,083 ms |
+| **LongMemEval-S E2E (No Dream)** *(v2.5.0)* | Full 500q (top-8 chronological sessions → Haiku + Sonnet official rubric) | Hybrid + 2-hop + Rerank | 500 | **85.4% E2E** *(427/500)* | `assistant` **100.0%** · `user` **95.7%** · `update` **94.9%** · `temporal` **86.5%** · `multi` `72.9%` · `pref` `60.0%` | 1,083 ms |
 | **LongMemEval-S** | Full 500q (23,867 sessions) | Lexical BM25 (`AND`+`OR`) | 500 | **91.4% R@5** | R@1 `75.0%` · R@10 `92.4%` · MRR `0.821` | 129 ms |
 | **BEIR `SciFact`** | Full test split (5,183 scientific abstracts) | Hybrid + Rerank | 300 | **0.7052 NDCG@10** | R@5 `78.8%` · R@10 `81.5%` · MRR@10 `0.680` | 1,125 ms |
 | **BEIR `SciFact`** | Full test split (5,183 scientific abstracts) | Lexical BM25 (`AND`+`OR`) | 300 | 0.5517 NDCG@10 | R@5 `61.4%` · R@10 `64.9%` · MRR@10 `0.529` | 32 ms |
@@ -48,16 +50,19 @@ Measured on **2026-12-18** against `claude-note v2.4.0–v2.5.0` running 100% lo
 - **BEIR `SciFact`:** `claude-note` (`0.7052` NDCG@10) beats published BM25 (`0.665`), Contriever (`0.677`), and OpenAI `text-embedding-3-small` (`0.678`).
 - **BEIR `NFCorpus`:** `claude-note` (`0.3210` NDCG@10) matches standard BM25 (`0.325`) and Contriever (`0.328`).
 
-### How `claude-note v2.5.0` Compares to Cloud & Local Memory Systems
+### How `claude-note v2.6.0` Compares to Cloud & Local Memory Systems
 
 | System | Infrastructure & Memory Cost | LongMemEval-S Retrieval (500q) | LongMemEval-S E2E (500q) | Coding-Agent Hooks & Sentinel |
 |---|---|---:|---:|---|
-| **`claude-note v2.5.0`** | **100% local Markdown + QMD ($0 API)** | **96.8% R@5 · 97.6% R@8** | **85.4%** *(Haiku + Sonnet judge)* | **Claude Code, Codex, Antigravity, OpenCode** |
-| **MemPalace** | Local vector store | 96.6% R@5 | — | — |
-| **Full-Context GPT-4o** | Cloud LLM (115K+ tok/query) | — | 60.2% | — |
+| **Mastra OM (GPT-5-mini)** | Paid cloud LLM observational memory | — | 94.9% | — |
+| **`claude-note v2.6.0` (Dream + Sonnet)** | **Local Markdown + local QMD ($0 memory SaaS)** | **96.8% R@5 · 97.6% R@8** | **94.8%** *(474/500)* | **Claude Code, Codex, Antigravity, OpenCode** |
+| **Honcho (Gemini 3 Pro)** | Paid cloud API + background LLM dreaming | Not published | 92.6% | Chat memory API only |
+| **Honcho (Haiku)** | Paid cloud API + background LLM dreaming | Not published | 90.4% | Chat memory API only |
+| **`claude-note v2.6.0` (Dream + Haiku)** | **Local Markdown + local QMD ($0 memory SaaS)** | **96.8% R@5 · 97.6% R@8** | **88.2%** *(441/500)* | **Claude Code, Codex, Antigravity, OpenCode** |
+| **Mastra OM (GPT-4o)** | Cloud LLM observational memory | — | 84.2% | — |
 | **Zep (Graphiti)** | Cloud/self-hosted KG + LLM | — | 71.2% | — |
-| **Mastra OM (GPT-4o)** | Cloud LLM observational memory | — | 84.2% *(94.9% GPT-5-mini)* | — |
-| **Honcho** | Paid cloud API + background LLM dreaming | Not published | **90.4%** *(Haiku)* · **92.6%** *(Gemini 3 Pro)* | Chat memory API only |
+| **Full-Context GPT-4o** | Cloud LLM (115K+ tok/query) | — | 60.2% | — |
+| **MemPalace** | Local vector store | 96.6% R@5 | — | — |
 
 ---
 
