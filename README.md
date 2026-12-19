@@ -237,21 +237,24 @@ Measured locally with `claude-note v2.5.0` + QMD `2.8.3` in isolated temporary v
 
 ## Free Bonus: Mac Meeting Recorder (`Personal Assistant`)
 
-Included free in **[`apps/personal-assistant/`](apps/personal-assistant/README.md)** — a native macOS 15+ menu bar Swift app that records your meetings and turns every call into a searchable note inside your `claude-note` vault:
+Companion repo: **[`crimeacs/personal-assistant`](https://github.com/crimeacs/personal-assistant)** — a free, MIT-licensed native macOS 15+ menu bar Swift app that records your meetings and turns every call into a searchable note inside your `claude-note` vault:
 
-- **Auto-records Google Meet, Zoom & Teams** (or manual `⇧⌘R`) using native ScreenCaptureKit — zero virtual audio driver required, separate mic + system audio tracks, crash-safe WAV recovery.
+[![Personal Assistant: macOS meeting recorder and note-taker demo](https://raw.githubusercontent.com/crimeacs/personal-assistant/main/docs/assets/demo-poster.jpg)](https://github.com/crimeacs/personal-assistant/raw/main/docs/assets/demo.mp4)
+
+[Watch the 60-second demo](https://github.com/crimeacs/personal-assistant/raw/main/docs/assets/demo.mp4) · [Captions](https://github.com/crimeacs/personal-assistant/blob/main/docs/assets/demo.vtt) · [Repository](https://github.com/crimeacs/personal-assistant)
+
+- **Auto-records Google Meet, Zoom & Teams** (or manual `⇧⌘R`) using native `ScreenCaptureKit` — zero virtual audio driver required, separate mic + system audio tracks, crash-safe WAV recovery.
 - **Live + diarized final transcription** via ElevenLabs Scribe v2 (echo-cancelled so your mic never duplicates the other side's voice).
 - **Zero-API-key summaries via your Claude subscription:** runs `claude -p` to extract title, summary, decisions, action items, open questions, topics, and participants (auto-named from your Google Calendar via `gws`).
 - **Native `claude-note` vault integration:** writes one `type: meeting` Markdown file per call to `~/Documents/claude-notes/meetings/` (never overwriting notes you edited), where QMD indexes it so Claude Code, Codex, Antigravity, and OpenCode recall your meetings automatically before acting.
 
 ```bash
-cd apps/personal-assistant
+git clone https://github.com/crimeacs/personal-assistant.git ~/src/personal-assistant
+cd ~/src/personal-assistant
 bash Install.sh                           # build, sign, install to /Applications, open
 personal-assistant configure-elevenlabs   # or Settings › Transcription
 personal-assistant check
 ```
-
-Full app guide, CLI (`list`, `process`, `redo`), and Swift build instructions: **[apps/personal-assistant/README.md](apps/personal-assistant/README.md)**.
 
 ---
 
@@ -308,7 +311,7 @@ node --test tests/*.test.mjs
 | [Recall, sentinel & remember](docs/recall.md) | Multi-rung search, hybrid fusion, warm server, and sentinel rules |
 | [OpenCode V1 integration](docs/opencode.md) | Plugin setup, capture lifecycle, and recovery |
 | [Document ingestion](docs/document-ingestion.md) | Turning PDFs, DOCX, and Markdown into atomic vault notes |
-| [Personal Assistant (Mac App)](apps/personal-assistant/README.md) | Free bonus macOS menu bar meeting recorder & note-taker |
+| [Personal Assistant (Mac App)](https://github.com/crimeacs/personal-assistant) | Free companion macOS menu bar meeting recorder & note-taker |
 | [Evals](docs/evals.md) & [Public Benchmarks](docs/benchmarks.md) | Measuring recall precision, live hit rate, and public benchmark results |
 | [Commands](docs/commands.md) & [Configuration](docs/configuration.md) | Complete CLI and `config.toml` / `[egress]` reference |
 | [Hooks](docs/hook-setup.md) & [Services](docs/service-setup.md) | Hook payloads, launchd/systemd units, and schedules |
