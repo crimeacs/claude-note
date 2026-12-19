@@ -305,6 +305,53 @@ def dream_directory(
     return profile_path, ledger_path, len(sessions)
 
 
+_STOPWORDS = frozenset(
+    "a an the and or but if then else when where what which who whom whose how why "
+    "is are was were be been being have has had do does did will would could should "
+    "can may might must i me my mine we us our you your yours he him his she her hers "
+    "it its they them their this that these those in on at to for of with by from as "
+    "about into over after before during between out up down off above below any some "
+    "many much more most other another such no not only own same so than too very just "
+    "also get got give tell know think want need like really currently recently".split()
+)
+
+
+def dream_expand_sessions(
+    query: str,
+    summaries: list[DreamSummary],
+    already_selected: list[str],
+    *,
+    max_extra: int = 4,
+) -> list[str]:
+    """Select up to `max_extra` additional session_ids whose distilled dream facts/preferences
+    strongly match `query` but were outside the initial top-K QMD retrieval."""
+    tokens = [
+        t for t in re.findall(r"[a-z0-9]{3,}", query.lower())
+        if t not in _STOPWORDS
+    ]
+    if not tokens:
+        return []
+    # Build simple stems (strip trailing s/es/ed/ing) for higher recall on plurals/verbs
+    stems = {re.sub(r"(?:ing|ed|es|s)$", "", t) or t for t in tokens}
+    selected = set(already_selected)
+    scored: list[tuple[float, str]] = []
+    for s in summaries:
+        if s.session_id in selected:
+            continue
+        blob = " ".join(s.facts + s.preferences).lower()
+        if not blob:
+            continue
+        blob_words = set(re.findall(r"[a-z0-9]{3,}", blob))
+        blob_stems = {re.sub(r"(?:ing|ed|es|s)$", "", w) or w for w in blob_words}
+        exact_hits = sum(1 for t in tokens if t in blob_words)
+        stem_hits = sum(1 for st in stems if st in blob_stems)
+        score = exact_hits * 2.0 + stem_hits * 1.0
+        if score >= 1.0:
+            scored.append((score, s.session_id))
+    scored.sort(key=lambda x: (-x[0], x[1]))
+    return [sid for _, sid in scored[:max_extra]]
+
+
 def compose_dream_context(
     summaries: list[DreamSummary],
     retrieved_sessions_text: str,

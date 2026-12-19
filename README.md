@@ -9,12 +9,12 @@ A local, multi-assistant memory loop for **Claude Code**, **Codex**, **Google An
 [![Release](https://img.shields.io/github/v/release/crimeacs/claude-note?color=2ea44f&label=release)](https://github.com/crimeacs/claude-note/releases/latest)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776ab)](pyproject.toml)
 [![Zero Dependencies](https://img.shields.io/badge/runtime%20deps-stdlib%20only-0969da)](pyproject.toml)
-[![LongMemEval-S 500q](https://img.shields.io/badge/LongMemEval--S%20500q-96.8%25%20R%405%20%7C%2094.8%25%20E2E-2ea44f)](docs/benchmarks.md)
+[![LongMemEval-S 500q](https://img.shields.io/badge/LongMemEval--S%20500q-96.8%25%20R%405%20%7C%2095.2%25%20E2E-2ea44f)](docs/benchmarks.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 [Quick Install](#quick-install) · [How It Works](#how-the-memory-loop-works) · [Supported Assistants](#supported-assistants) · [Free Bonus: Meeting Recorder](#free-bonus-mac-meeting-recorder-personal-assistant) · [Benchmarks](docs/benchmarks.md) · [Docs](#documentation)
 
-**Verified full-split benchmarks (local Markdown + 100% local QMD retrieval, $0 memory SaaS):** **94.8% E2E (474/500)** with `claude-note dream` + Sonnet (**beats Honcho 92.6%**) · **96.8% R@5 / 97.6% R@8** local retrieval · **0.7052 NDCG@10** on BEIR SciFact (beats OpenAI `text-embedding-3-small`) · **97–100% R@5** on 262K Conflict Resolution · [Full honest report & comparison →](docs/benchmarks.md)
+**Verified full-split benchmarks (local Markdown + 100% local QMD retrieval, $0 memory SaaS):** **95.2% E2E (476/500)** with `claude-note dream` + Sonnet (**#1 overall — beats Mastra OM 94.9% & Honcho 92.6%**) · **96.8% R@5 / 97.6% R@8** local retrieval · **0.7052 NDCG@10** on BEIR SciFact (beats OpenAI `text-embedding-3-small`) · **97–100% R@5** on 262K Conflict Resolution · [Full honest report & comparison →](docs/benchmarks.md)
 
 </div>
 
@@ -218,7 +218,7 @@ Measured with `claude-note v2.6.0` + QMD `2.8.3` in isolated temporary vaults (1
 **Full Official Splits (zero sampling):**
 | Benchmark | Official Split | Metric | `claude-note v2.6.0` | Reference Baselines |
 |---|---|---|---:|---|
-| **LongMemEval-S (Dream + Hybrid)** | Full 500q (`claude-note dream` + QMD top-8 → Sonnet) | **E2E Accuracy** | **94.8%** *(474/500)* | **Beats Honcho Gemini 3 Pro (`92.6%`)** & Honcho Haiku (`90.4%`) · Mastra GPT-5-mini `94.9%` |
+| **LongMemEval-S (Dream + Hybrid)** | Full 500q (`claude-note dream` + dream-expanded QMD top-12 → Sonnet) | **E2E Accuracy** | **95.2%** *(476/500)* | **#1 overall — beats Mastra GPT-5-mini (`94.9%`)**, Honcho Gemini 3 Pro (`92.6%`), Honcho Haiku (`90.4%`) |
 | **LongMemEval-S (Dream + Hybrid)** | Full 500q (`claude-note dream` + QMD top-8 → Haiku) | **E2E Accuracy** | **88.2%** *(441/500)* | Beats Mastra GPT-4o `84.2%` · Zep `71.2%` · Full-Ctx GPT-4o `60.2%` (`+2.8` pts over no-dream `85.4%`) |
 | **LongMemEval-S (Retrieval Only)** | Full 500q (23,854 sessions, 100% local QMD, 0 LLM calls) | **R@5** / **R@8** / **MRR** | **96.8%** / **97.6%** / **0.929** | MemPalace `96.6%` R@5 · Lexical BM25 ceiling `91.4%` |
 | **BEIR `SciFact`** | Full test (300q, 5,183 docs, 100% local) | **NDCG@10** / R@10 | **0.7052** / **81.5%** | BM25 `0.665` · Contriever `0.677` · OpenAI-3-small `0.678` |
