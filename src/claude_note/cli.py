@@ -590,6 +590,7 @@ def cmd_dream(args: argparse.Namespace) -> int:
         target,
         use_llm=bool(args.llm),
         model=args.model,
+        backend=getattr(args, "backend", None),
         batch_size=args.batch_size,
     )
     print(f"Dreamed {count} notes -> {profile_p.name}, {ledger_p.name}")
@@ -812,7 +813,7 @@ def main() -> int:
         "--title", "-t", help="Override title (default: filename)"
     )
     ingest_parser.add_argument(
-        "--model", "-m", help="Override Claude model"
+        "--model", "-m", help="Override synthesis model"
     )
     ingest_parser.add_argument(
         "--dry-run", "-n", action="store_true",
@@ -829,8 +830,10 @@ def main() -> int:
         "dream", help="Distill notes/sessions into rolling _profile.md and _ledger.md"
     )
     dream_parser.add_argument("directory", help="Directory of Markdown notes/sessions to distill")
-    dream_parser.add_argument("--llm", action="store_true", help="Use claude -p to distill atomic facts & preferences")
-    dream_parser.add_argument("--model", "-m", default="haiku", help="Claude model for --llm mode (default: haiku)")
+    dream_parser.add_argument("--llm", action="store_true", help="Use configured LLM backend to distill atomic facts & preferences")
+    dream_parser.add_argument("--model", "-m", default="haiku", help="Model for --llm mode (default: haiku; auto-mapped on Codex/Gemini)")
+    dream_parser.add_argument("--backend", choices=["auto", "claude", "codex", "gemini", "antigravity"], default=None,
+                              help="LLM backend for --llm (default: auto / config.toml [synthesis].backend)")
     dream_parser.add_argument("--batch-size", type=int, default=8, help="Sessions per LLM batch (default: 8)")
     dream_parser.set_defaults(func=cmd_dream)
 

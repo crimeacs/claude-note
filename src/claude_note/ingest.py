@@ -292,16 +292,21 @@ def _extract_section_knowledge(
     env = egress.model_env()
     prompt = egress.prepare(prompt, audience="model", sources=[source_path or filename])
 
+    from . import llm_backend
+    resolved_backend = llm_backend.resolve_backend(getattr(config, "SYNTH_BACKEND", "auto"))
+
     with tempfile.TemporaryDirectory(prefix='claude-note-model-') as work:
-        result = subprocess.run(egress.model_command('claude', '', model=model)[:-1],
-                                input=prompt, capture_output=True, text=True, env=env,
-                                timeout=timeout, cwd=work)
-
-    if result.returncode != 0:
-        raise RuntimeError(f"Claude CLI failed: {result.stderr}")
-
-    # Parse JSON from output
-    output = result.stdout.strip()
+        if resolved_backend == "claude":
+            result = subprocess.run(egress.model_command('claude', '', model=model)[:-1],
+                                    input=prompt, capture_output=True, text=True, env=env,
+                                    timeout=timeout, cwd=work)
+            if result.returncode != 0:
+                raise RuntimeError(f"Claude CLI failed: {result.stderr}")
+            output = result.stdout.strip()
+        else:
+            output = llm_backend.run_prompt(
+                prompt, model=model, backend=resolved_backend, timeout=timeout, cwd=work, env=env
+            ).strip()
     # Remove any null bytes that might have been passed through
     output = output.replace('\x00', '')
 
@@ -563,13 +568,22 @@ def _merge_concept_sources(existing_note: Path, new_concept: dict, new_source_ci
         derivation_sources = sorted(set([str(existing_note),
             *egress.derivations(existing_content), *new_sources]))
         prompt = egress.prepare(prompt, audience='model', sources=derivation_sources)
+        from . import llm_backend
+        resolved_backend = llm_backend.resolve_backend(getattr(config, "SYNTH_BACKEND", "auto"))
         with tempfile.TemporaryDirectory(prefix='claude-note-model-') as work:
-            result = subprocess.run(egress.model_command('claude', '', model=model or config.SYNTH_MODEL)[:-1],
-                                    input=prompt, capture_output=True, text=True, env=egress.model_env(), timeout=60, cwd=work)
-        if result.returncode != 0:
-            return preserve('merge assessment failed')
-        match = re.search(r'\{[\s\S]*\}', result.stdout)
-        assessment = json.loads(match.group() if match else result.stdout)
+            if resolved_backend == "claude":
+                result = subprocess.run(egress.model_command('claude', '', model=model or config.SYNTH_MODEL)[:-1],
+                                        input=prompt, capture_output=True, text=True, env=egress.model_env(), timeout=60, cwd=work)
+                if result.returncode != 0:
+                    return preserve('merge assessment failed')
+                raw_stdout = result.stdout
+            else:
+                raw_stdout = llm_backend.run_prompt(
+                    prompt, model=model or config.SYNTH_MODEL, backend=resolved_backend,
+                    timeout=60, cwd=work, env=egress.model_env()
+                )
+        match = re.search(r'\{[\s\S]*\}', raw_stdout)
+        assessment = json.loads(match.group() if match else raw_stdout)
         summary = assessment.get('new_info_summary', '')
         if not assessment.get('has_new_info') or not isinstance(summary, str) or not summary.strip():
             return preserve('assessment did not establish a new addition')

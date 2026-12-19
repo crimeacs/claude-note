@@ -187,12 +187,16 @@ printf '{"path": "%s", "source": "%s", "repository": "%s", "branch": "%s", "comm
     > "$RECEIPT_TMP"
 
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/claude-note"
+has_synth_backend() {
+    command -v claude >/dev/null 2>&1 || command -v codex >/dev/null 2>&1 || command -v gemini >/dev/null 2>&1 || [[ -n "${GEMINI_API_KEY:-}" ]]
+}
+
 CONFIG="$CONFIG_DIR/config.toml"
 if [[ $NON_INTERACTIVE -eq 1 && ! -f "$CONFIG" ]]; then
     VAULT="${VAULT:-$HOME/Documents/claude-notes}"
     VAULT="${VAULT/#\~/$HOME}"
     [[ "$VAULT" != *\"* ]] || { echo "--vault must not contain a double quote" >&2; exit 2; }
-    command -v claude >/dev/null && MODE=route || MODE=log
+    has_synth_backend && MODE=route || MODE=log
     command -v qmd >/dev/null && QMD=true || QMD=false
     mkdir -p "$CONFIG_DIR"
     cat > "$CONFIG.tmp" <<EOF
@@ -201,9 +205,11 @@ if [[ $NON_INTERACTIVE -eq 1 && ! -f "$CONFIG" ]]; then
 
 vault_root = "$VAULT"
 
-# Synthesis mode: log | inbox | route ("log" when the claude CLI was missing at install)
+# Synthesis mode: log | inbox | route ("log" when no claude/codex/gemini backend was found at install)
+# backend: auto | claude | codex | gemini | antigravity
 [synthesis]
 mode = "$MODE"
+backend = "auto"
 
 [qmd]
 enabled = $QMD
@@ -213,13 +219,13 @@ EOF
     echo "Wrote $CONFIG (vault $VAULT, synthesis $MODE, qmd $QMD)"
 fi
 
-# A config this script wrote in "log" mode because the claude CLI was missing then
-# is switched to "route" once claude is present, or sessions never become notes.
+# A config this script wrote in "log" mode because no synthesis backend was present then
+# is switched to "route" once claude, codex, or gemini is present, or sessions never become notes.
 # A config a person wrote (no "written by" header) is left alone.
 if [[ -f "$CONFIG" ]] && grep -q 'written by install-from-checkout.sh' "$CONFIG" \
-    && grep -qE '^mode[[:space:]]*=[[:space:]]*"log"' "$CONFIG" && command -v claude >/dev/null; then
+    && grep -qE '^mode[[:space:]]*=[[:space:]]*"log"' "$CONFIG" && has_synth_backend; then
     sed -E 's|^mode[[:space:]]*=[[:space:]]*"log"|mode = "route"|' "$CONFIG" > "$CONFIG.tmp" && mv "$CONFIG.tmp" "$CONFIG"
-    echo "Synthesis switched from log to route (claude CLI found)"
+    echo "Synthesis switched from log to route (synthesis backend found)"
 fi
 
 if [[ -n "$AUTHOR" ]]; then

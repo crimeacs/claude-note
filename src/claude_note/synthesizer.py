@@ -418,6 +418,7 @@ def synthesize_session(
     cwd: str = "",
     model: str = None,
     timeout: int = None,
+    backend: str = None,
 ) -> Optional[knowledge_pack.KnowledgePack]:
     """
     Synthesize a session into a KnowledgePack.
@@ -445,25 +446,37 @@ def synthesize_session(
     time_str = now.strftime("%H:%M:%S")
     prompt = build_synthesis_prompt(transcript, vault_index, cwd=cwd, date=date)
 
-    # Call claude CLI in print mode
+    # Call synthesis backend (Claude Code, Codex, or Gemini/Antigravity)
     # Disable hooks to prevent recursion
+    from . import llm_backend
     env = egress.model_env()
     prompt = egress.prepare(prompt, audience="model", sources=transcript_reader.derivation_sources(transcript, cwd))
+    resolved_backend = llm_backend.resolve_backend(backend or getattr(config, "SYNTH_BACKEND", "auto"))
 
     try:
         with tempfile.TemporaryDirectory(prefix="claude-note-extract-") as directory:
-            # The prompt goes on stdin: a long session's prompt exceeds Linux's
-            # 128 KiB limit for a single argument (E2BIG, "Argument list too long").
-            result = subprocess.run(
-                egress.model_command(_claude_bin(), "", model=model)[:-1],
-                input=prompt, capture_output=True, text=True, env=env, cwd=directory,
-                timeout=timeout,
-            )
+            if resolved_backend == "claude":
+                # The prompt goes on stdin: a long session's prompt exceeds Linux's
+                # 128 KiB limit for a single argument (E2BIG, "Argument list too long").
+                result = subprocess.run(
+                    egress.model_command(_claude_bin(), "", model=model)[:-1],
+                    input=prompt, capture_output=True, text=True, env=env, cwd=directory,
+                    timeout=timeout,
+                )
+                if result.returncode != 0:
+                    raise RuntimeError(f"Claude CLI failed: {result.stderr}")
+                raw_output = result.stdout
+            else:
+                raw_output = llm_backend.run_prompt(
+                    prompt,
+                    model=model,
+                    backend=resolved_backend,
+                    timeout=timeout,
+                    cwd=directory,
+                    env=env,
+                )
 
-        if result.returncode != 0:
-            raise RuntimeError(f"Claude CLI failed: {result.stderr}")
-
-        pack = parse_knowledge_pack(result.stdout)
+        pack = parse_knowledge_pack(raw_output)
 
         # Set the time (Claude doesn't return this, we set it ourselves)
         pack.session_id = transcript.session_id

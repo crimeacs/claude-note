@@ -47,7 +47,7 @@ Every coding agent starts every session with amnesia. Claude Note captures what 
 
 ## Quick install
 
-**Requirements:** Python 3.11+, [uv](https://docs.astral.sh/uv/), [QMD](https://github.com/tobi/qmd) for local search, and the [Claude CLI](https://code.claude.com/docs/en/overview) for synthesis.
+**Requirements:** Python 3.11+, [uv](https://docs.astral.sh/uv/), [QMD](https://github.com/tobi/qmd) for local search, and **any one** of [Claude Code](https://code.claude.com/docs/en/overview) (`claude`), [OpenAI Codex](https://developers.openai.com/codex/cli) (`codex`), or **Google Antigravity / Gemini** (`GEMINI_API_KEY` or `gemini` CLI) for synthesis (auto-detected via `backend = "auto"`).
 
 ```bash
 git clone https://github.com/crimeacs/claude-note.git ~/src/claude-note
@@ -269,6 +269,8 @@ author = "you@example.com"
 
 [synthesis]
 mode = "route"                    # log | inbox | route
+backend = "auto"                  # auto | claude | codex | gemini | antigravity
+# model = "gpt-5.2-codex"         # optional: override model (Claude aliases auto-map on Codex/Gemini)
 
 [recall]
 collections = []                  # empty = search every QMD collection
@@ -284,7 +286,7 @@ enabled = true
 # advice = "Local Postgres is not running: `brew services start postgresql`."
 ```
 
-Disable recall for a single shell with `CLAUDE_NOTE_RECALL=off`. On slow/GPU hosts, raise the warm recall server startup budget with `CLAUDE_NOTE_RECALL_STARTUP_MS=60000`. Full reference: [docs/configuration.md](docs/configuration.md).
+Disable recall for a single shell with `CLAUDE_NOTE_RECALL=off`. Override the synthesis backend per-command with `--backend codex|claude|antigravity` or `CLAUDE_NOTE_BACKEND=codex`. On slow/GPU hosts, raise the warm recall server startup budget with `CLAUDE_NOTE_RECALL_STARTUP_MS=60000`. Full reference: [docs/configuration.md](docs/configuration.md).
 
 ---
 
