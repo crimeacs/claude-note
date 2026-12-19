@@ -80,6 +80,25 @@ class LlmBackendTests(unittest.TestCase):
         self.assertEqual(out, "Gemini synthesis OK")
         self.assertIn("gemini-2.5-flash:generateContent", captured["url"])
 
+    def test_auto_mode_fails_over_when_primary_backend_errors(self):
+        tried = []
+
+        def fake_dispatch(candidate, prompt, *, model, timeout, env, cwd):
+            tried.append((candidate, cwd))
+            if candidate == "claude":
+                raise RuntimeError("rate limit exceeded")
+            if candidate == "codex":
+                raise RuntimeError("usage limit reached")
+            return "Gemini failover OK"
+
+        with patch.object(llm_backend, "available_backends", return_value=["claude", "codex", "gemini"]), \
+             patch.object(llm_backend, "_dispatch", side_effect=fake_dispatch):
+            out = llm_backend.run_prompt("Hello", backend="auto", cwd="/tmp")
+
+        self.assertEqual(out, "Gemini failover OK")
+        self.assertEqual([c for c, _ in tried], ["claude", "codex", "gemini"])
+        self.assertTrue(all(d == "/tmp" for _, d in tried))
+
 
 if __name__ == "__main__":
     unittest.main()
