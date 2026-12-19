@@ -239,9 +239,9 @@ Measured locally with `claude-note v2.5.0` + QMD `2.8.3` in isolated temporary v
 
 Companion repo: **[`crimeacs/personal-assistant`](https://github.com/crimeacs/personal-assistant)** — a free, MIT-licensed native macOS 15+ menu bar Swift app that records your meetings and turns every call into a searchable note inside your `claude-note` vault:
 
-[![Personal Assistant: macOS meeting recorder and note-taker demo](https://raw.githubusercontent.com/crimeacs/personal-assistant/main/docs/assets/demo-poster.jpg)](https://github.com/crimeacs/personal-assistant/raw/main/docs/assets/demo.mp4)
+[![Personal Assistant: macOS meeting recorder and note-taker demo](https://raw.githubusercontent.com/crimeacs/personal-assistant/main/docs/assets/demo.gif)](https://crimeacs.github.io/personal-assistant/)
 
-[Watch the 60-second demo](https://github.com/crimeacs/personal-assistant/raw/main/docs/assets/demo.mp4) · [Captions](https://github.com/crimeacs/personal-assistant/blob/main/docs/assets/demo.vtt) · [Repository](https://github.com/crimeacs/personal-assistant)
+**[▶ Watch the 60-second narrated demo with audio & captions](https://crimeacs.github.io/personal-assistant/)** · [Captions](https://github.com/crimeacs/personal-assistant/blob/main/docs/assets/demo.vtt) · [Repository](https://github.com/crimeacs/personal-assistant)
 
 - **Auto-records Google Meet, Zoom & Teams** (or manual `⇧⌘R`) using native `ScreenCaptureKit` — zero virtual audio driver required, separate mic + system audio tracks, crash-safe WAV recovery.
 - **Live + diarized final transcription** via ElevenLabs Scribe v2 (echo-cancelled so your mic never duplicates the other side's voice).
