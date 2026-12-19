@@ -12,7 +12,7 @@ A local, multi-assistant memory loop for **Claude Code**, **Codex**, **Google An
 [![LongMemEval-S 500q](https://img.shields.io/badge/LongMemEval--S%20500q-96.8%25%20R%405%20%7C%2085.4%25%20E2E-2ea44f)](docs/benchmarks.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-[Quick Install](#quick-install) · [How It Works](#how-the-memory-loop-works) · [Supported Assistants](#supported-assistants) · [Benchmarks](docs/benchmarks.md) · [Everyday Use](#everyday-use) · [Docs](#documentation)
+[Quick Install](#quick-install) · [How It Works](#how-the-memory-loop-works) · [Supported Assistants](#supported-assistants) · [Free Bonus: Meeting Recorder](#free-bonus-mac-meeting-recorder-personal-assistant) · [Benchmarks](docs/benchmarks.md) · [Docs](#documentation)
 
 **Verified full-split benchmarks (100% local, $0 memory API cost):** **96.8% R@5 / 97.6% R@8** & **85.4% E2E** on full 500/500 LongMemEval-S · **0.7052 NDCG@10** on full BEIR SciFact (beating OpenAI `text-embedding-3-small`) · **97–100% R@5** on 262K-token Conflict Resolution · [Full honest report & cloud comparison →](docs/benchmarks.md)
 
@@ -235,6 +235,26 @@ Measured locally with `claude-note v2.5.0` + QMD `2.8.3` in isolated temporary v
 
 ---
 
+## Free Bonus: Mac Meeting Recorder (`Personal Assistant`)
+
+Included free in **[`apps/personal-assistant/`](apps/personal-assistant/README.md)** — a native macOS 15+ menu bar Swift app that records your meetings and turns every call into a searchable note inside your `claude-note` vault:
+
+- **Auto-records Google Meet, Zoom & Teams** (or manual `⇧⌘R`) using native ScreenCaptureKit — zero virtual audio driver required, separate mic + system audio tracks, crash-safe WAV recovery.
+- **Live + diarized final transcription** via ElevenLabs Scribe v2 (echo-cancelled so your mic never duplicates the other side's voice).
+- **Zero-API-key summaries via your Claude subscription:** runs `claude -p` to extract title, summary, decisions, action items, open questions, topics, and participants (auto-named from your Google Calendar via `gws`).
+- **Native `claude-note` vault integration:** writes one `type: meeting` Markdown file per call to `~/Documents/claude-notes/meetings/` (never overwriting notes you edited), where QMD indexes it so Claude Code, Codex, Antigravity, and OpenCode recall your meetings automatically before acting.
+
+```bash
+cd apps/personal-assistant
+bash Install.sh                           # build, sign, install to /Applications, open
+personal-assistant configure-elevenlabs   # or Settings › Transcription
+personal-assistant check
+```
+
+Full app guide, CLI (`list`, `process`, `redo`), and Swift build instructions: **[apps/personal-assistant/README.md](apps/personal-assistant/README.md)**.
+
+---
+
 ## Configuration
 
 `~/.config/claude-note/config.toml`:
@@ -288,6 +308,7 @@ node --test tests/*.test.mjs
 | [Recall, sentinel & remember](docs/recall.md) | Multi-rung search, hybrid fusion, warm server, and sentinel rules |
 | [OpenCode V1 integration](docs/opencode.md) | Plugin setup, capture lifecycle, and recovery |
 | [Document ingestion](docs/document-ingestion.md) | Turning PDFs, DOCX, and Markdown into atomic vault notes |
+| [Personal Assistant (Mac App)](apps/personal-assistant/README.md) | Free bonus macOS menu bar meeting recorder & note-taker |
 | [Evals](docs/evals.md) & [Public Benchmarks](docs/benchmarks.md) | Measuring recall precision, live hit rate, and public benchmark results |
 | [Commands](docs/commands.md) & [Configuration](docs/configuration.md) | Complete CLI and `config.toml` / `[egress]` reference |
 | [Hooks](docs/hook-setup.md) & [Services](docs/service-setup.md) | Hook payloads, launchd/systemd units, and schedules |
