@@ -580,6 +580,7 @@ def cmd_update(args) -> int:
 
 def cmd_dream(args: argparse.Namespace) -> int:
     """Distill sessions/notes into `_profile.md` and `_ledger.md`."""
+    from pathlib import Path
     from . import dream
 
     target = Path(args.directory).expanduser().resolve()
