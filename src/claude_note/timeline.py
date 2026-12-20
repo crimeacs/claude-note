@@ -39,6 +39,7 @@ class Episode:
     episode_id: str
     date: str
     text: str
+    source_path: str = ""
 
 
 def is_global_query(prompt: str) -> bool:
@@ -80,7 +81,8 @@ def deterministic_timeline(episodes: list[Episode], *, title: str = "Project Tim
 
 def _default_llm_consolidate(prior_summary: str, batch_label: str, batch_text: str, *,
                              model: str = "haiku", backend: Optional[str] = None,
-                             timeout: float = 120.0) -> str:
+                             timeout: float = 120.0,
+                             sources: Optional[list[str]] = None) -> str:
     """Incrementally update a rolling timeline/summary using the configured synthesis backend."""
     from . import llm_backend
     prompt = (
@@ -97,7 +99,8 @@ def _default_llm_consolidate(prior_summary: str, batch_label: str, batch_text: s
         f"=== EXISTING TIMELINE & SUMMARY ===\n{prior_summary or '(empty — first batch)'}\n=== END EXISTING ===\n\n"
         f"=== NEW EPISODE BATCH ({batch_label}) ===\n{batch_text[:180000]}\n=== END NEW BATCH ===\n"
     )
-    return llm_backend.run_prompt(prompt, model=model, backend=backend, timeout=timeout)
+    prepared = egress.prepare(prompt, audience="model", sources=sources or [])
+    return llm_backend.run_prompt(prepared, model=model, backend=backend, timeout=timeout)
 
 
 def build_rolling_timeline(
@@ -120,28 +123,35 @@ def build_rolling_timeline(
     if not use_llm and consolidator is None:
         return deterministic_timeline(episodes, title=title)
 
-    fn = consolidator or (lambda prev, lbl, txt: _default_llm_consolidate(prev, lbl, txt, model=model, backend=backend))
     # Group episodes into bounded batches in chronological order
-    batches: list[tuple[str, str]] = []
+    batches: list[tuple[str, str, list[str]]] = []
     cur_parts: list[str] = []
     cur_labels: list[str] = []
+    cur_sources: list[str] = []
     cur_len = 0
     for ep in episodes:
         chunk = f"### {ep.episode_id}" + (f" ({ep.date})" if ep.date else "") + f"\n{ep.text.strip()}"
         if cur_parts and cur_len + len(chunk) > batch_chars:
             lbl = f"{cur_labels[0]}..{cur_labels[-1]}" if len(cur_labels) > 1 else cur_labels[0]
-            batches.append((lbl, "\n\n".join(cur_parts)))
-            cur_parts, cur_labels, cur_len = [], [], 0
+            batches.append((lbl, "\n\n".join(cur_parts), list(cur_sources)))
+            cur_parts, cur_labels, cur_sources, cur_len = [], [], [], 0
         cur_parts.append(chunk)
         cur_labels.append(ep.episode_id)
+        if ep.source_path:
+            cur_sources.append(ep.source_path)
         cur_len += len(chunk)
     if cur_parts:
         lbl = f"{cur_labels[0]}..{cur_labels[-1]}" if len(cur_labels) > 1 else cur_labels[0]
-        batches.append((lbl, "\n\n".join(cur_parts)))
+        batches.append((lbl, "\n\n".join(cur_parts), list(cur_sources)))
 
     running = ""
-    for lbl, btext in batches:
-        running = fn(running, lbl, btext)
+    for lbl, btext, bsources in batches:
+        if consolidator is not None:
+            running = consolidator(running, lbl, btext)
+        else:
+            running = _default_llm_consolidate(
+                running, lbl, btext, model=model, backend=backend, sources=bsources
+            )
 
     safe_title = title.replace('"', "'")
     front = (
@@ -183,7 +193,7 @@ def build_for_directory(directory: Path, *, title: str = "", use_llm: bool = Fal
             continue
         text = p.read_text(encoding="utf-8", errors="replace")
         dates = _DATE_RE.findall(text[:512])
-        episodes.append(Episode(p.stem, dates[0] if dates else "", text))
+        episodes.append(Episode(p.stem, dates[0] if dates else "", text, source_path=str(p.resolve())))
     if not episodes:
         raise ValueError(f"No Markdown notes found in {directory}")
     md = build_rolling_timeline(episodes, title=title or f"{directory.name} Timeline & Summary",
