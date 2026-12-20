@@ -90,6 +90,34 @@ class DreamTests(unittest.TestCase):
         extra = dream.dream_expand_sessions("How many guitars do I own?", sums, already_selected=["s1"], max_extra=2)
         self.assertEqual(extra, ["s2"])
 
+    def test_dream_preserves_hand_edits_and_never_caches_fallback_on_egress_denied(self) -> None:
+        from unittest.mock import patch
+        from claude_note import egress
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            note = root / "s1.md"
+            note.write_text("---\ndate: 2026-01-10\n---\nI prefer pour-over coffee.\n", encoding="utf-8")
+            profile_p = root / dream.PROFILE_FILENAME
+            profile_p.write_text("# My Hand-Edited Profile\n\nKeep this custom note.\n", encoding="utf-8")
+
+            seen_sources: list[list[str]] = []
+
+            def deny_egress(prompt, *, audience, sources):
+                seen_sources.append(list(sources))
+                raise egress.EgressDenied("model egress not granted")
+
+            with patch.object(dream.egress, "prepare", side_effect=deny_egress):
+                dream.dream_directory(root, use_llm=True, model="haiku")
+
+            # Source path was passed to egress.prepare, fallback was NOT cached, and hand edit survived.
+            self.assertEqual(seen_sources, [[str(note.resolve())]])
+            cache_data = json.loads((root / dream.CACHE_FILENAME).read_text(encoding="utf-8"))
+            self.assertEqual(cache_data, {})
+            updated_profile = profile_p.read_text(encoding="utf-8")
+            self.assertIn("Keep this custom note.", updated_profile)
+            self.assertIn("<!-- claude-note:dream-profile:start -->", updated_profile)
+
 
 if __name__ == "__main__":
     unittest.main()

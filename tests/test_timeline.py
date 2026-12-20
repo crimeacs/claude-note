@@ -40,6 +40,26 @@ class TimelineTests(unittest.TestCase):
         self.assertIn("Consolidated ep-01", md)
         self.assertIn("Consolidated ep-03", md)
 
+    def test_llm_timeline_enforces_egress_prepare_with_sources(self):
+        from unittest.mock import patch
+        from claude_note import egress
+
+        seen_sources = []
+
+        def deny_egress(prompt, *, audience, sources):
+            seen_sources.append((audience, list(sources)))
+            raise egress.EgressDenied("private note denied")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            n1 = root / "ep1.md"
+            n1.write_text("---\nprivate: true\n---\nAKIAIOSFODNN7EXAMPLE\n", encoding="utf-8")
+            with patch.object(timeline.egress, "prepare", side_effect=deny_egress):
+                with self.assertRaises(egress.EgressDenied):
+                    timeline.build_for_directory(root, use_llm=True, model="haiku")
+
+        self.assertEqual(seen_sources, [("model", [str(n1.resolve())])])
+
 
 if __name__ == "__main__":
     unittest.main()

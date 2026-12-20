@@ -14,7 +14,7 @@ A local, multi-assistant memory loop for **Claude Code**, **Codex**, **Google An
 
 [Quick Install](#quick-install) · [How It Works](#how-the-memory-loop-works) · [Supported Assistants](#supported-assistants) · [Free Bonus: Meeting Recorder](#free-bonus-mac-meeting-recorder-personal-assistant) · [Benchmarks](docs/benchmarks.md) · [Docs](#documentation)
 
-**Verified full-split benchmarks (local Markdown + 100% local QMD retrieval, $0 memory SaaS):** **95.2% E2E (476/500)** with `claude-note dream` + Sonnet (**#1 overall — beats Mastra OM 94.9% & Honcho 92.6%**) · **96.8% R@5 / 97.6% R@8** local retrieval · **0.7052 NDCG@10** on BEIR SciFact (beats OpenAI `text-embedding-3-small`) · **97–100% R@5** on 262K Conflict Resolution · [Full honest report & comparison →](docs/benchmarks.md)
+**Verified full-split benchmarks (local Markdown + 100% local QMD retrieval, $0 memory SaaS):** **96.8% R@5 / 97.6% R@8** local retrieval on LongMemEval-S (500q, 0 LLM calls) · **95.2% E2E (476/500)** with `claude-note dream` + Sonnet (standalone harness; [scripts](experiments/benchmarks/)) · **91.7% (1,377/1,502)** on official AMB `locomo-fixed` (`gemini-2.5-flash`) · **0.7052 NDCG@10** on BEIR SciFact · [Full report & caveats →](docs/benchmarks.md)
 
 </div>
 
@@ -211,17 +211,17 @@ claude-note eval report --json    # machine-readable report for agents
 
 See [docs/evals.md](docs/evals.md) and the opt-in [captured-experience learning loop study](experiments/learning_curve/README.md) ([public study results](docs/learning-loop-public-study-2026-10-30.md)).
 
-### Public Memory & Retrieval Benchmarks (`v2.7.2`, Local Markdown + Local QMD Retrieval, $0 Memory SaaS)
+### Public Memory & Retrieval Benchmarks (`v2.7.4`, Local Markdown + Local QMD Retrieval, $0 Memory SaaS)
 
-Measured with `claude-note` + QMD `2.8.3` in isolated temporary vaults (100% local storage, embeddings, and retrieval; optional `claude-note dream --llm` synthesis runs on your existing Claude Code, Codex, or Antigravity/Gemini setup). Full methodology, ablations, and failure analysis: **[docs/benchmarks.md](docs/benchmarks.md)**.
+Measured with `claude-note` + QMD `2.8.3` in isolated temporary vaults (100% local storage, embeddings, and retrieval; optional `claude-note dream --llm` synthesis runs on your existing Claude Code, Codex, or Antigravity/Gemini setup). Full methodology, ablations, and caveats: **[docs/benchmarks.md](docs/benchmarks.md)** · Reproduction scripts: **[experiments/benchmarks/](experiments/benchmarks/)**.
 
 **Full Official Splits (zero sampling):**
 | Benchmark | Official Split | Metric | `claude-note` | Reference Baselines |
 |---|---|---|---:|---|
-| **LongMemEval-S (Dream + Hybrid)** | Full 500q (`claude-note dream` + dream-expanded QMD top-12 → Sonnet) | **E2E Accuracy** | **95.2%** *(476/500)* | **#1 overall — beats Mastra GPT-5-mini (`94.9%`)**, Hindsight Gemini 3.1 Pro (`94.6%`), Honcho Gemini 3 Pro (`92.6%`) |
-| **AMB `locomo-fixed` (Official Harness)** | Full 1,502q (`locomo10`, QMD + `dream --llm` → `gemini-2.5-flash`) | **E2E Accuracy** | **91.7%** *(1,377/1,502)* | **#1 on AMB `locomo-fixed` — beats Hindsight (`85.5%`) by +6.2 pts** ([AMB PR #124](https://github.com/hindsightai/agent-memory-benchmark/pull/124)) |
-| **LongMemEval-S (Dream + Hybrid)** | Full 500q (`claude-note dream` + QMD top-8 → Haiku) | **E2E Accuracy** | **88.2%** *(441/500)* | Beats Mastra GPT-4o `84.2%` · Zep `71.2%` · Full-Ctx GPT-4o `60.2%` (`+2.8` pts over no-dream `85.4%`) |
-| **AMB `longmemeval/s` (Official Harness)** | Full 500q (QMD + `dream --llm` → `gemini-2.5-flash`) | **E2E Accuracy** | **85.0%** *(425/500)* | **+11.0 pts over AMB `hybrid-search` (`74.0%`, Gemini 3.1 Pro)** ([AMB PR #124](https://github.com/hindsightai/agent-memory-benchmark/pull/124)) |
+| **LongMemEval-S (Dream + Hybrid)** | Full 500q (standalone harness: `claude-note dream` + dream-expanded QMD top-12 → Sonnet, Sonnet judge) | **E2E Accuracy** | **95.2%** *(476/500)* | Reference: Mastra OM GPT-5-mini (`94.9%`), Hindsight Gemini 3.1 Pro (`94.6%`), Honcho Gemini 3 Pro (`92.6%`) |
+| **AMB `locomo-fixed` (Official Harness)** | Full 1,502q (`locomo10`, QMD + `dream --llm` → `gemini-2.5-flash`, `gemini-3.1-flash-lite` judge) | **E2E Accuracy** | **91.7%** *(1,377/1,502)* | `+6.2` pts over AMB `hindsight-gemma4` (`85.5%`) ([AMB PR #124](https://github.com/hindsightai/agent-memory-benchmark/pull/124)) |
+| **LongMemEval-S (Dream + Hybrid)** | Full 500q (standalone harness: `claude-note dream` + QMD top-8 → Haiku, Sonnet judge) | **E2E Accuracy** | **88.2%** *(441/500)* | Reference: Mastra GPT-4o `84.2%` · Zep `71.2%` · Full-Ctx GPT-4o `60.2%` (`+2.8` pts over no-dream `85.4%`) |
+| **AMB `longmemeval/s` (Official Harness)** | Full 500q (QMD + `dream --llm` → `gemini-2.5-flash`, `gemini-3.1-flash-lite` judge) | **E2E Accuracy** | **85.0%** *(425/500)* | `+11.0` pts over AMB `hybrid-search` (`74.0%`, Gemini 3.1 Pro); AMB `hindsight` Gemini 3.1 Pro is `94.6%` ([AMB PR #124](https://github.com/hindsightai/agent-memory-benchmark/pull/124)) |
 | **LongMemEval-S (Retrieval Only)** | Full 500q (23,854 sessions, 100% local QMD, 0 LLM calls) | **R@5** / **R@8** / **MRR** | **96.8%** / **97.6%** / **0.929** | MemPalace `96.6%` R@5 · Lexical BM25 ceiling `91.4%` |
 | **BEIR `SciFact`** | Full test (300q, 5,183 docs, 100% local) | **NDCG@10** / R@10 | **0.7052** / **81.5%** | BM25 `0.665` · Contriever `0.677` · OpenAI-3-small `0.678` |
 | **BEIR `NFCorpus`** | Full test (323q, 3,633 docs, 100% local) | **NDCG@10** / MRR@10 | **0.3210** / **0.5784** | BM25 `0.325` · Contriever `0.328` |
@@ -234,7 +234,7 @@ Measured with `claude-note` + QMD `2.8.3` in isolated temporary vaults (100% loc
 - **HotpotQA Multi-Hop (100 hard QA, 984-doc pool):** **93.0% Both@10**, **91.0% E2E QA**.
 - **LoCoMo (100q, 25/cat):** **96.0% single-hop E2E**, **81.8%** dataset-weighted E2E.
 
-**Where we win vs. cloud memory APIs:** With `claude-note dream`, `claude-note` reaches **95.2% (476/500)** on full official LongMemEval-S (#1 overall, ahead of Mastra GPT-5-mini `94.9%`, Hindsight Gemini 3.1 Pro `94.6%`, and Honcho Gemini 3 Pro `92.6%`) and **91.7% (1,377/1,502)** on full official AMB `locomo-fixed` (#1 on AMB `locomo-fixed`, `+6.2` pts ahead of Hindsight `85.5%`) — while keeping 100% local Markdown ownership, 100% local QMD retrieval (**96.8% R@5 / 97.6% R@8**), and **$0 memory SaaS cost**. Full breakdown in **[docs/benchmarks.md](docs/benchmarks.md)**.
+**Summary:** With `claude-note dream`, `claude-note` reaches **95.2% (476/500)** on full LongMemEval-S (Sonnet answer + Sonnet judge in our standalone harness; scripts in [experiments/benchmarks/](experiments/benchmarks/)) and **91.7% (1,377/1,502)** on official AMB `locomo-fixed` (`gemini-2.5-flash` answer, `gemini-3.1-flash-lite` judge) — while keeping 100% local Markdown ownership, 100% local QMD retrieval (**96.8% R@5 / 97.6% R@8**, 0 LLM calls), and **$0 memory SaaS cost**. Full breakdown and caveats in **[docs/benchmarks.md](docs/benchmarks.md)**.
 
 ---
 

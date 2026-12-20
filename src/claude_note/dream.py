@@ -56,6 +56,7 @@ class DreamSession:
     date: str
     text: str
     sha256: str = ""
+    source_path: str = ""
 
     def __post_init__(self) -> None:
         if not self.sha256:
@@ -98,7 +99,7 @@ def load_sessions_from_dir(directory: Path) -> list[DreamSession]:
         raw = p.read_text(encoding="utf-8", errors="replace")
         date = _extract_date(raw)
         body = _strip_frontmatter(raw).strip()
-        sessions.append(DreamSession(session_id=p.stem, date=date, text=body))
+        sessions.append(DreamSession(session_id=p.stem, date=date, text=body, source_path=str(p.resolve())))
     sessions.sort(key=lambda s: (s.date or "9999-99-99", s.session_id))
     return sessions
 
@@ -186,9 +187,8 @@ def distill_sessions_llm(
     caller: Optional[Callable[[str, str], str]] = None,
     max_workers: int = 6,
 ) -> list[DreamSummary]:
-    """Distill sessions in batches with SHA-256 caching; falls back cleanly to deterministic on parse failure."""
+    """Distill sessions in batches with SHA-256 caching; falls back cleanly to deterministic on parse/egress failure."""
     cache = cache if cache is not None else {}
-    call_fn = caller or (lambda p, m: _default_claude_caller(p, model=m, backend=backend))
 
     missing = [s for s in sessions if s.sha256 not in cache]
     batches = [missing[i:i + max(1, batch_size)] for i in range(0, len(missing), max(1, batch_size))]
@@ -196,7 +196,11 @@ def distill_sessions_llm(
     def _run_batch(batch: list[DreamSession]) -> tuple[list[DreamSession], dict]:
         prompt = build_batch_distill_prompt(batch)
         try:
-            raw = call_fn(prompt, model)
+            if caller is not None:
+                raw = caller(prompt, model)
+            else:
+                batch_sources = [s.source_path for s in batch if s.source_path]
+                raw = _default_claude_caller(prompt, model=model, backend=backend, sources=batch_sources)
             parsed = _parse_json_object(raw)
         except Exception:
             parsed = {}
@@ -212,6 +216,9 @@ def distill_sessions_llm(
             for fut in as_completed(futs):
                 results.append(fut.result())
 
+    # Only persist verified LLM results into `cache`; keep deterministic fallbacks transient
+    # so granting egress or retrying later still runs the LLM on previously-skipped sessions.
+    fallbacks: dict[str, dict] = {}
     for batch, parsed in results:
         for s in batch:
             entry = parsed.get(s.session_id)
@@ -221,11 +228,11 @@ def distill_sessions_llm(
                 cache[s.sha256] = {"facts": facts, "preferences": prefs}
             else:
                 det = distill_deterministic(s)
-                cache[s.sha256] = {"facts": det.facts, "preferences": det.preferences}
+                fallbacks[s.sha256] = {"facts": det.facts, "preferences": det.preferences}
 
     out: list[DreamSummary] = []
     for s in sessions:
-        entry = cache.get(s.sha256) or {}
+        entry = cache.get(s.sha256) or fallbacks.get(s.sha256) or {}
         out.append(DreamSummary(
             session_id=s.session_id,
             date=s.date,
@@ -283,6 +290,37 @@ def render_profile_md(summaries: list[DreamSummary], title: str = "Dream User Pr
     return "\n".join(lines)
 
 
+def _upsert_managed_markdown(path: Path, full_doc: str, block_id: str) -> None:
+    """Write or update only the managed block in `path`, preserving any human edits outside it."""
+    start_marker = f"<!-- claude-note:{block_id}:start -->"
+    end_marker = f"<!-- claude-note:{block_id}:end -->"
+
+    # Split generated document into frontmatter+title header vs managed body
+    body_start = full_doc.find("\n# ")
+    if body_start != -1:
+        after_title = full_doc.find("\n", body_start + 1)
+        header = full_doc[:after_title + 1] if after_title != -1 else ""
+        body = full_doc[after_title + 1:].strip() if after_title != -1 else full_doc.strip()
+    else:
+        header = ""
+        body = full_doc.strip()
+
+    managed = f"{start_marker}\n{body}\n{end_marker}"
+    if not path.exists():
+        content = f"{header}\n{managed}\n" if header else f"{managed}\n"
+        path.write_text(content, encoding="utf-8")
+        return
+
+    existing = path.read_text(encoding="utf-8", errors="replace")
+    s_idx = existing.find(start_marker)
+    e_idx = existing.find(end_marker)
+    if s_idx != -1 and e_idx != -1 and e_idx > s_idx:
+        updated = existing[:s_idx] + managed + existing[e_idx + len(end_marker):]
+    else:
+        updated = existing.rstrip() + "\n\n" + managed + "\n"
+    path.write_text(updated, encoding="utf-8")
+
+
 def dream_directory(
     directory: Path,
     *,
@@ -292,7 +330,7 @@ def dream_directory(
     batch_size: int = 8,
     caller: Optional[Callable[[str, str], str]] = None,
 ) -> tuple[Path, Path, int]:
-    """Run local dreaming on `directory`, writing `_profile.md` and `_ledger.md`."""
+    """Run local dreaming on `directory`, updating managed blocks in `_profile.md` and `_ledger.md`."""
     sessions = load_sessions_from_dir(directory)
     cache_path = directory / CACHE_FILENAME
     cache: dict[str, dict] = {}
@@ -312,8 +350,8 @@ def dream_directory(
 
     ledger_path = directory / LEDGER_FILENAME
     profile_path = directory / PROFILE_FILENAME
-    ledger_path.write_text(render_ledger_md(summaries), encoding="utf-8")
-    profile_path.write_text(render_profile_md(summaries), encoding="utf-8")
+    _upsert_managed_markdown(ledger_path, render_ledger_md(summaries), "dream-ledger")
+    _upsert_managed_markdown(profile_path, render_profile_md(summaries), "dream-profile")
     return profile_path, ledger_path, len(sessions)
 
 
