@@ -17,6 +17,7 @@ three classes of questions defeat raw chunk retrieval alone:
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import hashlib
 import json
 import os
@@ -181,20 +182,35 @@ def distill_sessions_llm(
     model: str = "haiku",
     backend: Optional[str] = None,
     caller: Optional[Callable[[str, str], str]] = None,
+    max_workers: int = 6,
 ) -> list[DreamSummary]:
     """Distill sessions in batches with SHA-256 caching; falls back cleanly to deterministic on parse failure."""
     cache = cache if cache is not None else {}
     call_fn = caller or (lambda p, m: _default_claude_caller(p, model=m, backend=backend))
 
     missing = [s for s in sessions if s.sha256 not in cache]
-    for i in range(0, len(missing), max(1, batch_size)):
-        batch = missing[i:i + batch_size]
+    batches = [missing[i:i + max(1, batch_size)] for i in range(0, len(missing), max(1, batch_size))]
+
+    def _run_batch(batch: list[DreamSession]) -> tuple[list[DreamSession], dict]:
         prompt = build_batch_distill_prompt(batch)
         try:
             raw = call_fn(prompt, model)
             parsed = _parse_json_object(raw)
         except Exception:
             parsed = {}
+        return batch, parsed
+
+    workers = max(1, min(max_workers, len(batches))) if batches else 1
+    if workers == 1:
+        results = [_run_batch(b) for b in batches]
+    else:
+        results = []
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futs = [pool.submit(_run_batch, b) for b in batches]
+            for fut in as_completed(futs):
+                results.append(fut.result())
+
+    for batch, parsed in results:
         for s in batch:
             entry = parsed.get(s.session_id)
             if isinstance(entry, dict):
