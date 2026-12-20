@@ -5,7 +5,7 @@
 * registers the vault (and, optionally, Claude Code's own per-project memories
   and agent rule files) as QMD collections, so one index spans them;
 * installs the recall hook (UserPromptSubmit) and the failure sentinel
-  (PostToolUse / PostToolUseFailure on Bash) next to the capture hooks;
+  (PostToolUse on Bash, plus PostToolUseFailure on Claude Code) next to the capture hooks;
 * adds a short "recall before action" rule to the agent instruction files, so
   agents also search deliberately when the automatic lookup misses;
 * schedules an hourly `claude-note refresh` (text index, then vectors) with a
@@ -115,15 +115,15 @@ def _has_command(groups: list, needle: str) -> bool:
 
 
 def install_hooks(path: Path, exe: str, *, codex: bool = False, dry_run: bool = False) -> list[str]:
-    """Add recall (and, for Claude Code, the sentinel). Idempotent; backs up first."""
+    """Add the recall and sentinel hooks. Idempotent; backs up first."""
     data = json.loads(path.read_text()) if path.exists() else {}
     hooks = data.setdefault("hooks", {})
     wanted = [("UserPromptSubmit", None, f"{exe} hook recall", 10,
                "Notes vault: recall prior knowledge for this prompt")]
-    if not codex:
-        for event in ("PostToolUse", "PostToolUseFailure"):
-            wanted.append((event, "Bash", f"{exe} hook sentinel", 10,
-                           "Notes vault: look up known fixes for a failed command"))
+    # Codex has no PostToolUseFailure: its PostToolUse also fires for failed commands.
+    for event in ("PostToolUse",) if codex else ("PostToolUse", "PostToolUseFailure"):
+        wanted.append((event, "Bash", f"{exe} hook sentinel", 10,
+                       "Notes vault: look up known fixes for a failed command"))
     added = []
     for event, matcher, command, timeout, status in wanted:
         groups = hooks.setdefault(event, [])
@@ -388,6 +388,7 @@ def refresh(embed: bool = True, update_timeout: int = 900, embed_timeout: int = 
         HEARTBEAT.write_text(datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") + "\n")
         _log(f"OK {'update+embed' if embed else 'update'} in {time.monotonic() - started:.0f}s")
         _daily_eval()
+        _maybe_dream()
         return 0
     finally:
         try:
@@ -421,6 +422,20 @@ def _daily_eval() -> None:
         _log(f"EVAL right note injected {m.get('hit_at_k', 0):.0%} (test, {m.get('positives', 0)} questions)")
     except Exception as exc:  # noqa: BLE001 - the refresh already succeeded
         _log(f"EVAL skipped: {type(exc).__name__}")
+
+
+def _maybe_dream() -> None:
+    """Optionally refresh `_profile.md` and `_ledger.md` when `[dream] enabled = true`.
+    Failures are logged, never raised."""
+    try:
+        from . import config, dream
+        if not getattr(config, "DREAM_ENABLED", False):
+            return
+        use_llm = bool(getattr(config, "DREAM_USE_LLM", False))
+        _, _, count = dream.dream_directory(config.VAULT_ROOT, use_llm=use_llm)
+        _log(f"DREAM updated ({count} notes, llm={use_llm})")
+    except (Exception, SystemExit) as exc:  # noqa: BLE001 - the refresh already succeeded
+        _log(f"DREAM skipped: {type(exc).__name__}")
 
 
 def existing_refresh_job() -> Optional[Path]:

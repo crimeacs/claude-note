@@ -451,26 +451,40 @@ def synthesize_session(
     from . import llm_backend
     env = egress.model_env()
     prompt = egress.prepare(prompt, audience="model", sources=transcript_reader.derivation_sources(transcript, cwd))
-    resolved_backend = llm_backend.resolve_backend(backend or getattr(config, "SYNTH_BACKEND", "auto"))
+    raw_backend = (backend or getattr(config, "SYNTH_BACKEND", "auto") or "auto").strip().lower()
+    resolved_backend = llm_backend.resolve_backend(raw_backend, env=env)
 
     try:
         with tempfile.TemporaryDirectory(prefix="claude-note-extract-") as directory:
             if resolved_backend == "claude":
-                # The prompt goes on stdin: a long session's prompt exceeds Linux's
-                # 128 KiB limit for a single argument (E2BIG, "Argument list too long").
-                result = subprocess.run(
-                    egress.model_command(_claude_bin(), "", model=model)[:-1],
-                    input=prompt, capture_output=True, text=True, env=env, cwd=directory,
-                    timeout=timeout,
-                )
-                if result.returncode != 0:
-                    raise RuntimeError(f"Claude CLI failed: {result.stderr}")
-                raw_output = result.stdout
+                try:
+                    # The prompt goes on stdin: a long session's prompt exceeds Linux's
+                    # 128 KiB limit for a single argument (E2BIG, "Argument list too long").
+                    result = subprocess.run(
+                        egress.model_command(_claude_bin(), "", model=model)[:-1],
+                        input=prompt, capture_output=True, text=True, env=env, cwd=directory,
+                        timeout=timeout,
+                    )
+                    if result.returncode != 0:
+                        raise RuntimeError(f"Claude CLI failed: {result.stderr}")
+                    raw_output = result.stdout
+                except (FileNotFoundError, RuntimeError) as exc:
+                    if raw_backend != "auto":
+                        raise
+                    raw_output = llm_backend.run_fallbacks(
+                        prompt,
+                        failed="claude",
+                        primary_error=exc,
+                        model=model,
+                        timeout=timeout,
+                        cwd=directory,
+                        env=env,
+                    )
             else:
                 raw_output = llm_backend.run_prompt(
                     prompt,
                     model=model,
-                    backend=resolved_backend,
+                    backend=raw_backend,
                     timeout=timeout,
                     cwd=directory,
                     env=env,

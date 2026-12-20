@@ -42,6 +42,7 @@ Cursor uses a read-only local database importer. Claude desktop/web and ChatGPT 
 | Claude Code | `UserPromptSubmit` | | `claude-note hook recall` | 10 s |
 | Claude Code | `PostToolUse`, `PostToolUseFailure` | `Bash` | `claude-note hook sentinel` | 10 s |
 | Codex | `UserPromptSubmit` | | `claude-note hook recall` | 10 s |
+| Codex | `PostToolUse` | `Bash` | `claude-note hook sentinel` | 10 s |
 | Antigravity | `PreInvocation`, `PostToolUse`, `PostInvocation`, `Stop` | `*` | `claude-note hook antigravity` | 12 / 10 / 5 / 8 s |
 
 Both print `hookSpecificOutput.additionalContext`, which Claude Code 2.1.296 and Codex 0.162.1 add

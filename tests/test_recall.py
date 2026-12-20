@@ -417,11 +417,11 @@ class SetupTests(unittest.TestCase):
             self.assertEqual(setup_recall.hooks_status(path),
                              {"recall": True, "sentinel": True, "capture": True})
 
-    def test_codex_gets_recall_only(self):
+    def test_codex_gets_recall_and_sentinel(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "hooks.json"
             added = setup_recall.install_hooks(path, "/bin/claude-note", codex=True)
-            self.assertEqual(added, ["UserPromptSubmit: hook recall"])
+            self.assertEqual(added, ["UserPromptSubmit: hook recall", "PostToolUse [Bash]: hook sentinel"])
 
     def test_rule_block_is_added_once_and_updated_in_place(self):
         with tempfile.TemporaryDirectory() as d:

@@ -264,6 +264,13 @@ QMD_INGEST_DEDUP_THRESHOLD = float(_get_config_value("ingest_dedup_threshold", s
 INGEST_MERGE_ENABLED = _as_bool(_get_config_value("ingest_merge_enabled", default=True))
 INGEST_MAX_SOURCES_PER_CONCEPT = int(_get_config_value("max_sources_per_concept", default=5))
 
+# =============================================================================
+# Dreaming Configuration
+# =============================================================================
+
+DREAM_ENABLED = _as_bool(_get_config_value("enabled", section="dream", default=False))
+DREAM_USE_LLM = _as_bool(_get_config_value("llm", section="dream", default=False))
+
 
 # =============================================================================
 # Helper Functions
