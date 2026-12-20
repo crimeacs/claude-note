@@ -137,9 +137,11 @@ def _default_claude_caller(
     model: str = "haiku",
     timeout: float = 120.0,
     backend: Optional[str] = None,
+    sources: Optional[list[str]] = None,
 ) -> str:
     from . import llm_backend
-    return llm_backend.run_prompt(prompt, model=model, backend=backend, timeout=timeout)
+    prepared = egress.prepare(prompt, audience="model", sources=sources or [])
+    return llm_backend.run_prompt(prepared, model=model, backend=backend, timeout=timeout)
 
 
 def build_batch_distill_prompt(sessions: list[DreamSession], max_chars_per_session: int = 3200) -> str:
