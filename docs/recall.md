@@ -6,7 +6,7 @@ agent at the moment it matters, and writing new lessons back while they are fres
 | Piece | Runs | Gives the agent |
 |---|---|---|
 | `claude-note hook recall` | Every prompt (Claude Code and Codex `UserPromptSubmit`) | Up to `inject` notes about the same subject, with file paths, or an explicit "found nothing" |
-| `claude-note hook sentinel` | After a failed shell command (Claude Code `PostToolUse` / `PostToolUseFailure`, matcher `Bash`) | Notes about that error, and "do not retry" advice for deterministic failures |
+| `claude-note hook sentinel` | After a failed shell command (Claude Code `PostToolUse` / `PostToolUseFailure`, Codex `PostToolUse`; matcher `Bash`) | Notes about that error, and "do not retry" advice for deterministic failures |
 | `claude-note remember` | When you or the agent decide a lesson is durable | A typed note, indexed immediately |
 | `claude-note recall` | By hand, or by the agent when the hook missed | The same search, in the terminal or as JSON |
 | `claude-note doctor` | After setup and after any change | Proof that the hooks work, not only that they are configured |
@@ -211,6 +211,11 @@ advice = "Local Postgres is not running: `brew services start postgresql@16`."
 
 Each distinct error is reported once per session.
 
+Codex has no `PostToolUseFailure` event. Its `PostToolUse` fires for every finished shell command and
+carries the output text without an exit code, so the sentinel reads the exit code from the session
+transcript (the `CommandExecution` item with the same `tool_use_id`). If that record is missing, for
+example with `codex exec --ephemeral`, the sentinel stays quiet rather than guess from the text.
+
 ## Remember
 
 ```bash
@@ -277,7 +282,7 @@ run it from cron or a systemd timer.
 | Host | Version tested | Recall context reaches the model | Sentinel |
 |---|---|---|---|
 | Claude Code | 2.1.296 | Yes | Yes (`PostToolUse`, `PostToolUseFailure`) |
-| Codex CLI | 0.162.1 | Yes, once the hook is trusted | Not installed by `setup` (untested on Codex) |
+| Codex CLI | 0.162.1 (recall), 0.174.0 (sentinel) | Yes, once the hook is trusted | Yes (`PostToolUse`), once the hook is trusted |
 
 Older Codex builds may run hooks without passing their output to the model; the recall rule that
 `setup` writes to `AGENTS.md` covers that case, since it tells the agent to run `claude-note recall`

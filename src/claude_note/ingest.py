@@ -293,19 +293,28 @@ def _extract_section_knowledge(
     prompt = egress.prepare(prompt, audience="model", sources=[source_path or filename])
 
     from . import llm_backend
-    resolved_backend = llm_backend.resolve_backend(getattr(config, "SYNTH_BACKEND", "auto"))
+    raw_backend = (getattr(config, "SYNTH_BACKEND", "auto") or "auto").strip().lower()
+    resolved_backend = llm_backend.resolve_backend(raw_backend, env=env)
 
     with tempfile.TemporaryDirectory(prefix='claude-note-model-') as work:
         if resolved_backend == "claude":
-            result = subprocess.run(egress.model_command('claude', '', model=model)[:-1],
-                                    input=prompt, capture_output=True, text=True, env=env,
-                                    timeout=timeout, cwd=work)
-            if result.returncode != 0:
-                raise RuntimeError(f"Claude CLI failed: {result.stderr}")
-            output = result.stdout.strip()
+            try:
+                result = subprocess.run(egress.model_command('claude', '', model=model)[:-1],
+                                        input=prompt, capture_output=True, text=True, env=env,
+                                        timeout=timeout, cwd=work)
+                if result.returncode != 0:
+                    raise RuntimeError(f"Claude CLI failed: {result.stderr}")
+                output = result.stdout.strip()
+            except (FileNotFoundError, RuntimeError) as exc:
+                if raw_backend != "auto":
+                    raise
+                output = llm_backend.run_fallbacks(
+                    prompt, failed="claude", primary_error=exc,
+                    model=model, timeout=timeout, cwd=work, env=env,
+                ).strip()
         else:
             output = llm_backend.run_prompt(
-                prompt, model=model, backend=resolved_backend, timeout=timeout, cwd=work, env=env
+                prompt, model=model, backend=raw_backend, timeout=timeout, cwd=work, env=env
             ).strip()
     # Remove any null bytes that might have been passed through
     output = output.replace('\x00', '')
@@ -565,22 +574,34 @@ def _merge_concept_sources(existing_note: Path, new_concept: dict, new_source_ci
         new_summary=new_concept.get('summary', ''), new_details=new_concept.get('details', ''),
         new_relevance=new_concept.get('relevance', ''))
     try:
+        env = egress.model_env()
         derivation_sources = sorted(set([str(existing_note),
             *egress.derivations(existing_content), *new_sources]))
         prompt = egress.prepare(prompt, audience='model', sources=derivation_sources)
         from . import llm_backend
-        resolved_backend = llm_backend.resolve_backend(getattr(config, "SYNTH_BACKEND", "auto"))
+        raw_backend = (getattr(config, "SYNTH_BACKEND", "auto") or "auto").strip().lower()
+        resolved_backend = llm_backend.resolve_backend(raw_backend, env=env)
         with tempfile.TemporaryDirectory(prefix='claude-note-model-') as work:
             if resolved_backend == "claude":
-                result = subprocess.run(egress.model_command('claude', '', model=model or config.SYNTH_MODEL)[:-1],
-                                        input=prompt, capture_output=True, text=True, env=egress.model_env(), timeout=60, cwd=work)
-                if result.returncode != 0:
-                    return preserve('merge assessment failed')
-                raw_stdout = result.stdout
+                try:
+                    result = subprocess.run(egress.model_command('claude', '', model=model or config.SYNTH_MODEL)[:-1],
+                                            input=prompt, capture_output=True, text=True, env=env, timeout=60, cwd=work)
+                    if result.returncode != 0:
+                        raise RuntimeError(f"Claude CLI failed: {result.stderr}")
+                    raw_stdout = result.stdout
+                except (FileNotFoundError, RuntimeError) as exc:
+                    if raw_backend != "auto":
+                        if isinstance(exc, FileNotFoundError):
+                            raise
+                        return preserve('merge assessment failed')
+                    raw_stdout = llm_backend.run_fallbacks(
+                        prompt, failed="claude", primary_error=exc,
+                        model=model or config.SYNTH_MODEL, timeout=60, cwd=work, env=env,
+                    )
             else:
                 raw_stdout = llm_backend.run_prompt(
-                    prompt, model=model or config.SYNTH_MODEL, backend=resolved_backend,
-                    timeout=60, cwd=work, env=egress.model_env()
+                    prompt, model=model or config.SYNTH_MODEL, backend=raw_backend,
+                    timeout=60, cwd=work, env=env
                 )
         match = re.search(r'\{[\s\S]*\}', raw_stdout)
         assessment = json.loads(match.group() if match else raw_stdout)
@@ -589,7 +610,7 @@ def _merge_concept_sources(existing_note: Path, new_concept: dict, new_source_ci
             return preserve('assessment did not establish a new addition')
     except egress.EgressDenied:
         return preserve('model egress not authorized for every source')
-    except (subprocess.TimeoutExpired, OSError, ValueError, AttributeError):
+    except (subprocess.TimeoutExpired, OSError, RuntimeError, ValueError, AttributeError):
         return preserve('merge assessment unavailable or invalid')
     metadata = _source_metadata(new_concept)
     source_link = _note_link(source_note) if source_note else new_source_citation

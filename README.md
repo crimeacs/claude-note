@@ -134,7 +134,7 @@ Without recall, the same model answered *"You can, but…"*. Codex, with the sam
 | Assistant | Auto Recall | Failure Sentinel | Session Capture | Setup |
 |---|:---:|:---:|:---:|---|
 | **Claude Code** | Yes | Yes | Hooks + recovery sweep | `claude-note setup` |
-| **Codex CLI / Desktop** | Yes | — | Hooks + rollout sweep (skips subagents) | `claude-note setup --codex` |
+| **Codex CLI / Desktop** | Yes | Yes | Hooks + rollout sweep (skips subagents) | `claude-note setup --codex` |
 | **Google Antigravity** | Yes | Yes | Managed plugin (`PreInvocation` / `PostToolUse` / `PostInvocation` / `Stop`) + native reader | `claude-note setup --antigravity` |
 | **OpenCode V1** | Yes | Yes | Managed global plugin (idle/error & pre-compaction; skips child sessions) | `claude-note install-opencode` ([docs](docs/opencode.md)) |
 | **Cursor** | — | — | Read-only local chat DB importer | `claude-note import` / worker sweep |

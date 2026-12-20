@@ -65,7 +65,7 @@ flowchart LR
 ```
 
 Since 2.0 the package ships this path: `claude-note hook recall` (Claude Code and Codex
-`UserPromptSubmit`) and `claude-note hook sentinel` (Claude Code, failed Bash commands), installed by
+`UserPromptSubmit`) and `claude-note hook sentinel` (Claude Code and Codex, failed Bash commands), installed by
 `claude-note setup` and verified end to end by `claude-note doctor`. Both were checked against real
 hosts: the injected context reached Claude Code 2.1.296 and Codex 0.162.1, and each model's answer
 cited the recalled note. A hook's context is still advice, not proof that an agent read the

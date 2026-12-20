@@ -243,6 +243,37 @@ def run_prompt(
     raise RuntimeError("All synthesis backends failed (" + "; ".join(errors) + ")")
 
 
+def run_fallbacks(
+    prompt: str,
+    *,
+    failed: str,
+    primary_error: Exception,
+    model: Optional[str] = None,
+    timeout: float = 180.0,
+    env: Optional[dict[str, str]] = None,
+    cwd: Optional[str] = None,
+) -> str:
+    """Try remaining installed backends in priority order after `failed` errored."""
+    run_env = env if env is not None else dict(os.environ)
+    candidates = [b for b in available_backends(run_env) if b != failed]
+    if not candidates:
+        raise primary_error
+    errors = [f"{failed}: {primary_error}"]
+    for candidate in candidates:
+        try:
+            return run_prompt(
+                prompt,
+                model=model,
+                backend=candidate,
+                timeout=timeout,
+                cwd=cwd,
+                env=run_env,
+            )
+        except Exception as exc:
+            errors.append(f"{candidate}: {exc}")
+    raise RuntimeError("All synthesis backends failed (" + "; ".join(errors) + ")")
+
+
 def _dispatch(
     candidate: str,
     prompt: str,
